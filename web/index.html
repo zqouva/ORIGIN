@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>ORIGIN</title>
+<meta name="theme-color" content="#1b1b1f" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%2210%22 fill=%22%231b1b1f%22/><circle cx=%2216%22 cy=%2216%22 r=%227%22 fill=%22none%22 stroke=%22%23b39dff%22 stroke-width=%222.6%22/></svg>" />
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+<div class="field" aria-hidden="true">
+  <span class="glow g1"></span><span class="glow g2"></span><span class="glow g3"></span>
+</div>
+
+<div class="shell">
+
+  <aside class="rail" id="rail">
+    <a class="brand" href="#studio">
+      <span class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+          <circle cx="12" cy="12" r="7.2"/><path d="M12 4.8v-2M12 21.2v-2"/>
+        </svg>
+      </span>
+      <span class="brand-name">origin</span>
+    </a>
+
+    <nav class="nav" aria-label="main">
+      <button class="nav-item on" data-view="studio" type="button">
+        <img class="ico" src="/icons/add.svg" alt="" />
+        <span>Create</span>
+      </button>
+      <button class="nav-item" data-view="feed" type="button">
+        <img class="ico" src="/icons/apps.svg" alt="" />
+        <span>Feed</span>
+      </button>
+      <button class="nav-item" data-view="chats" type="button">
+        <img class="ico" src="/icons/image.svg" alt="" />
+        <span>Chats</span>
+      </button>
+      <button class="nav-item" data-view="notices" type="button">
+        <span class="ico-wrap"><img class="ico" src="/icons/notifications.svg" alt="" /><i class="badge" id="railBadge" hidden>0</i></span>
+        <span>Activity</span>
+      </button>
+      <button class="nav-item" data-view="community" type="button">
+        <img class="ico" src="/icons/forum.svg" alt="" />
+        <span>Forum</span>
+      </button>
+      <button class="nav-item" data-view="profile" type="button">
+        <img class="ico" src="/icons/person.svg" alt="" />
+        <span>Profile</span>
+      </button>
+    </nav>
+
+    <div class="rail-foot">
+      <button class="who" id="railWho" type="button">
+        <span class="avatar" id="railAvatar">?</span>
+        <span class="who-txt"><b id="railName">Guest</b><em id="railRole">guest</em></span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="app">
+
+    <header class="topbar">
+      <button class="icon-btn ghost" id="btnMenu" type="button" aria-label="menu">
+        <img class="ico" src="/icons/apps.svg" alt="" />
+      </button>
+      <label class="search">
+        <img class="ico dim" src="/icons/search.svg" alt="" />
+        <input id="q" type="search" placeholder="Search" aria-label="search" />
+      </label>
+      <button class="icon-btn ghost bell" id="btnBell" type="button" aria-label="activity">
+        <img class="ico" src="/icons/notifications.svg" alt="" />
+        <i class="badge" id="topBadge" hidden>0</i>
+      </button>
+      <button class="pill ghost sm" id="btnAccountTop" type="button">Sign in</button>
+    </header>
+
+    <main class="views">
+
+      <!-- ==================== CREATE ==================== -->
+      <section class="view on" id="view-studio" aria-label="create">
+        <div class="studio">
+
+          <aside class="studio-left">
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Styles</h2>
+                <div class="head-actions">
+                  <button class="icon-btn ghost sm" id="btnImportStyle" type="button" title="Import">
+                    <img class="ico" src="/icons/add.svg" alt="" />
+                  </button>
+                  <button class="icon-btn ghost sm" id="btnSaveStyle" type="button" title="Save" disabled>
+                    <img class="ico" src="/icons/star.svg" alt="" />
+                  </button>
+                </div>
+              </header>
+              <div class="styles" id="styleGrid"></div>
+              <div class="style-imported" id="styleImported"></div>
+              <p class="meta" id="importNote" hidden></p>
+              <button class="pill soft full" id="btnPublish" type="button">Publish style</button>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head"><h2>LoRA</h2></header>
+              <label class="drop small" id="dropLora">
+                <img class="ico" src="/icons/bolt.svg" alt="" />
+                <span>Import .safetensors</span>
+                <input type="file" id="loraFile" accept=".safetensors,.ckpt,.pt" hidden />
+              </label>
+              <p class="meta" id="loraNote" hidden></p>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head"><h2>Trainer</h2><span class="count" id="trainerState">—</span></header>
+              <p class="meta" id="trainerLine">no status file yet</p>
+              <div class="head-actions" style="display:flex;gap:8px;margin-top:8px">
+                <button class="pill soft" id="btnTrainStart" type="button">Start</button>
+                <button class="pill soft" id="btnTrainPause" type="button">Pause</button>
+              </div>
+              <p class="meta" id="trainerModel" hidden></p>
+            </section>
+          </aside>
+
+          <div class="studio-main">
+            <section class="panel flush canvas-card">
+              <header class="panel-head">
+                <h2>Canvas</h2>
+                <div class="head-actions">
+                  <button class="pill soft xs" id="btnDownload" type="button" hidden>
+                    <img class="ico" src="/icons/image.svg" alt="" /> Save
+                  </button>
+                  <button class="icon-btn ghost sm" id="btnConsole" type="button" title="Console">
+                    <img class="ico" src="/icons/tune.svg" alt="" />
+                  </button>
+                </div>
+              </header>
+              <div class="stage-wrap" id="stageWrap">
+                <div class="stage empty" id="stage">
+                  <img id="imgBefore" alt="source" hidden />
+                  <div class="after" id="afterWrap" hidden><img id="imgAfter" alt="result" /></div>
+                  <div class="splitter" id="splitter" hidden></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel session-card">
+              <header class="panel-head">
+                <h2>Session</h2>
+                <span class="count" id="historyCount">0</span>
+              </header>
+              <div class="history" id="history"></div>
+              <div class="bench-wrap">
+                <div class="bench-head">
+                  <span id="benchMeta" class="muted">Bench</span>
+                  <button class="pill soft xs" id="btnBench" type="button">Run</button>
+                </div>
+                <div class="bench-scroll">
+                  <table class="bench">
+                    <thead><tr><th>style</th><th>ms</th><th>ssim</th><th>psnr</th><th>edge</th><th>ΔE</th><th>sharp</th><th>detail</th><th>out</th></tr></thead>
+                    <tbody id="benchBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <aside class="studio-right">
+            <section class="panel">
+              <div class="seg big" id="modeSeg" role="tablist">
+                <button class="on" data-mode="prompt" type="button">Prompt</button>
+                <button data-mode="photo" type="button">Photo</button>
+              </div>
+
+              <div class="mode-body" id="modePrompt">
+                <textarea class="input area" id="imaginePrompt" placeholder="(mug:1.4), desk, warm light, close up" maxlength="400"></textarea>
+                <div class="chips wrap" id="imagineChips">
+                  <button class="chip" data-prompt="mug on a desk, warm light, soft light, close up, masterpiece" type="button">mug</button>
+                  <button class="chip" data-prompt="(bottle:1.3), pedestal, studio, glass, backlit, cinematic" type="button">bottle</button>
+                  <button class="chip" data-prompt="rain soaked street at night, neon, wide shot, cinematic" type="button">street</button>
+                  <button class="chip" data-prompt="portrait of a person, soft light, warm, film grain --no blurry" type="button">portrait</button>
+                </div>
+                <details class="look" id="lookPanel" open>
+                  <summary><img class="ico" src="/icons/tune.svg" alt="" /> Look</summary>
+                  <div class="look-grid">
+                    <label class="field-inline">Module
+                      <select id="lookModule" class="input">
+                        <option value="origin" selected>origin · scene</option>
+                        <option value="hanami">hanami · anime</option>
+                        <option value="hanami-hq">hanami hq · anime quality</option>
+                      </select>
+                    </label>
+                    <label class="field-inline">Style
+                      <select id="lookShade" class="input">
+                        <option value="photo" selected>photo</option>
+                        <option value="cel">cel</option>
+                        <option value="manga">manga</option>
+                        <option value="painterly">painterly</option>
+                        <option value="cg">cg</option>
+                        <option value="flat">flat colour</option>
+                        <option value="lineart">lineart</option>
+                      </select>
+                    </label>
+                    <label class="field-inline">Light
+                      <select id="lookLight" class="input">
+                        <option value="auto" selected>from prompt</option>
+                        <option value="golden hour">golden hour</option>
+                        <option value="overcast">overcast</option>
+                        <option value="underwater">underwater</option>
+                        <option value="neon">neon</option>
+                        <option value="studio">studio</option>
+                        <option value="backlit">backlit</option>
+                        <option value="dramatic">dramatic</option>
+                      </select>
+                    </label>
+                    <label class="field-inline">Palette
+                      <select id="lookPalette" class="input">
+                        <option value="none" selected>scene</option>
+                        <option value="violet">violet</option>
+                        <option value="ember">ember</option>
+                        <option value="teal">teal</option>
+                        <option value="noir">noir</option>
+                        <option value="sakura">sakura</option>
+                      </select>
+                    </label>
+                    <label class="field-inline">Character
+                      <input id="lookChar" class="input" placeholder="name" maxlength="40" />
+                    </label>
+                    <label class="field-inline">Face
+                      <select id="lookExpr" class="input">
+                        <option value="auto" selected>neutral</option>
+                        <option value="smile">smile</option>
+                        <option value="serious">serious</option>
+                        <option value="sad">sad</option>
+                      </select>
+                    </label>
+                    <label class="field-inline">Lens
+                      <select id="lookLens" class="input">
+                        <option value="none" selected>normal</option>
+                        <option value="wide">wide</option>
+                        <option value="fisheye">fisheye</option>
+                      </select>
+                    </label>
+                  </div>
+                  <p class="meta" id="lookNote">A name locks hair, skin and outfit. HANAMI is the anime module: grade 1 is the Tsubaki.2 look, hq adds the Tsubaki.3 finish.</p>
+                </details>
+                <div class="field-row">
+                  <label class="field-inline">Size
+                    <select id="imagineSize" class="input">
+                      <option value="640x480" selected>4:3</option>
+                      <option value="480x640">3:4</option>
+                      <option value="640x640">1:1</option>
+                      <option value="800x450">16:9</option>
+                    </select>
+                  </label>
+                  <button class="pill primary" id="btnImagine" type="button">
+                    <img class="ico" src="/icons/bolt.svg" alt="" /> Generate
+                  </button>
+                </div>
+                <p class="meta" id="imagineNote" hidden></p>
+              </div>
+
+              <div class="mode-body" id="modePhoto" hidden>
+                <div class="drop" id="dropSrc">
+                  <img class="ico" src="/icons/image.svg" alt="" />
+                  <span>Drop an image</span>
+                  <small>any format</small>
+                  <div id="srcThumb"></div>
+                </div>
+                <p class="meta" id="sourceMeta" hidden></p>
+                <div class="slider-row">
+                  <label class="label" for="strength">Strength <b id="valStrength">0.80</b></label>
+                  <input type="range" id="strength" min="0" max="1" step="0.02" value="0.8" aria-label="strength" />
+                </div>
+                <label class="switch"><input type="checkbox" id="splitOn" checked /> Compare</label>
+                <input type="file" id="photoFile" accept="image/*" hidden />
+                <button class="pill primary" id="btnRun" type="button">Render</button>
+              </div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head"><h2>Prompt</h2><span class="count" id="metricsNote">—</span></header>
+              <div class="metrics" id="metrics"></div>
+              <p class="meta" id="dims">—</p>
+              <p class="status mk-status" id="status">Ready</p>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ==================== FEED ==================== -->
+      <section class="view" id="view-feed" aria-label="feed" hidden>
+        <div class="view-head">
+          <h1>Feed</h1>
+          <div class="chips" id="feedChips">
+            <button class="chip on" data-sort="new" type="button">New</button>
+            <button class="chip" data-sort="top" type="button">Popular</button>
+            <button class="chip" data-sort="following" type="button">Following</button>
+          </div>
+        </div>
+        <div class="feed" id="feedGrid"></div>
+        <div class="feed-more"><button class="pill ghost" id="btnFeedMore" type="button">More</button></div>
+      </section>
+
+      <!-- ==================== CHATS (your images) ==================== -->
+      <section class="view" id="view-chats" aria-label="chats" hidden>
+        <div class="view-head">
+          <h1>Chats</h1>
+          <button class="pill primary xs" id="btnNewImage" type="button">
+            <img class="ico" src="/icons/add.svg" alt="" /> New
+          </button>
+        </div>
+        <div class="gallery" id="galleryGrid"></div>
+        <div class="empty-state" id="galleryEmpty" hidden>
+          <img class="ico big" src="/icons/image.svg" alt="" />
+          <b>Nothing yet</b>
+          <span>Images you generate land here</span>
+        </div>
+      </section>
+
+      <!-- ==================== ACTIVITY ==================== -->
+      <section class="view" id="view-notices" aria-label="activity" hidden>
+        <div class="view-head">
+          <h1>Activity</h1>
+          <button class="pill soft xs" id="btnReadAll" type="button">Mark read</button>
+        </div>
+
+        <section class="panel" id="noticeCompose" hidden>
+          <input class="input" id="noticeTitle" placeholder="Update title" maxlength="120" />
+          <textarea class="input area" id="noticeBody" placeholder="What changed" maxlength="600"></textarea>
+          <div class="row between">
+            <span class="meta">Reaches every account</span>
+            <button class="pill primary xs" id="btnPostNotice" type="button">Post update</button>
+          </div>
+          <p class="meta" id="noticeNote" hidden></p>
+        </section>
+
+        <div class="notices" id="noticesList"></div>
+      </section>
+
+      <!-- ==================== FORUM ==================== -->
+      <section class="view" id="view-community" aria-label="forum" hidden>
+        <div class="view-head">
+          <h1>Forum</h1>
+          <div class="account-row">
+            <span class="avatar" id="acctAvatar">?</span>
+            <span class="account-id"><b id="acctHandle">Guest</b></span>
+            <button class="pill soft sm" id="btnManage" type="button">Account</button>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <section class="panel">
+            <header class="panel-head"><h2>Threads</h2></header>
+            <div class="threads" id="threadList"><p class="meta">No threads yet</p></div>
+          </section>
+
+          <section class="panel">
+            <header class="panel-head"><h2>New thread</h2></header>
+            <input class="input" id="thTitle" placeholder="Title" maxlength="120" />
+            <textarea class="input area" id="thBody" placeholder="Say something" maxlength="8000"></textarea>
+            <div class="row between">
+              <label class="switch"><input type="checkbox" id="thNsfw" /> Mature</label>
+              <button class="pill primary sm" id="btnThread" type="button">Post</button>
+            </div>
+            <p class="meta" id="threadNote" hidden></p>
+          </section>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head"><h2>AAI</h2>
+            <div class="head-actions">
+              <button class="pill soft xs" id="btnAaiQuotient" type="button">Quotient</button>
+              <button class="pill soft xs" id="btnAaiAcquire" type="button">Acquire</button>
+              <button class="pill soft xs" id="btnAaiRemember" type="button">Remember</button>
+            </div>
+          </header>
+          <p class="meta" id="aaiStore" hidden></p>
+          <textarea class="input area mono" id="aaiOut" readonly placeholder="Learned structure"></textarea>
+        </section>
+      </section>
+
+      <!-- ==================== PROFILE ==================== -->
+      <section class="view" id="view-profile" aria-label="profile" hidden>
+        <div class="profile" id="profileCard">
+          <span class="avatar xl square" id="profileAvatar">?</span>
+
+          <h1 class="profile-name"><span id="profileName">Guest</span></h1>
+          <p class="profile-sub">
+            <a class="link" id="profilePublic" href="#" hidden>View public profile</a>
+            <span class="role-badge" id="profileRole">guest</span>
+          </p>
+
+          <div class="profile-counts">
+            <button class="count-btn" id="btnFollowing" type="button"><b id="profileFollowing">0</b><span>Following</span></button>
+            <i class="divider"></i>
+            <button class="count-btn" id="btnFollowers" type="button"><b id="profileFollowers">0</b><span>Followers</span></button>
+          </div>
+
+          <p class="since"><img class="ico sm" src="/icons/star.svg" alt="" /><span id="profileSince">—</span></p>
+
+          <div class="profile-actions">
+            <button class="pill soft" id="btnEditProfile" type="button">
+              <img class="ico" src="/icons/edit.svg" alt="" /> Edit Profile
+            </button>
+            <button class="pill soft" id="btnShare" type="button">
+              <img class="ico" src="/icons/share.svg" alt="" /> Share profile
+            </button>
+            <button class="pill primary" id="btnFollow" type="button" hidden>Follow</button>
+          </div>
+
+          <div class="profile-tabs" id="profileTabs">
+            <button class="on" data-ptab="images" type="button">Images</button>
+            <button data-ptab="styles" type="button">Styles</button>
+            <button data-ptab="about" type="button">About</button>
+          </div>
+
+          <div class="profile-search">
+            <label class="search">
+              <img class="ico dim" src="/icons/search.svg" alt="" />
+              <input id="profileQuery" type="search" placeholder="Search" aria-label="search images" />
+            </label>
+            <button class="icon-btn ghost" type="button" id="btnProfileSort">
+              <img class="ico" src="/icons/sort.svg" alt="" />
+            </button>
+          </div>
+
+          <div class="gallery tight" id="profileImages"></div>
+          <div class="empty-state" id="profileImagesEmpty" hidden>
+            <img class="ico big" src="/icons/person.svg" alt="" />
+            <b>No images yet</b>
+            <span>Images you generate show up here</span>
+          </div>
+
+          <div id="profileStylesPanel" hidden>
+            <div class="feed small" id="profileStyles"></div>
+          </div>
+
+          <div class="about" id="profileAbout" hidden>
+            <p id="profileMeta"></p>
+            <p class="muted" id="profileAboutExtra"></p>
+            <div class="profile-audio" id="profileAudio" hidden>
+              <audio id="audioPlayer" controls preload="none"></audio>
+            </div>
+          </div>
+
+          <span class="count" id="profileStyleCount" hidden>0</span>
+        </div>
+
+        <style id="profileCssSlot"></style>
+
+        <section class="panel" id="customPanel" hidden>
+          <header class="panel-head"><h2>Profile</h2></header>
+          <div class="two-col">
+            <div>
+              <header class="panel-head tight"><h3>Stylesheet</h3>
+                <div class="head-actions">
+                  <button class="pill soft xs" id="btnClearCss" type="button">Clear</button>
+                  <button class="pill primary xs" id="btnSaveCss" type="button">Save</button>
+                </div>
+              </header>
+              <textarea class="input area mono tall" id="profileCss" spellcheck="false"
+                placeholder="#profileCard { }"></textarea>
+              <p class="meta" id="cssNote" hidden></p>
+            </div>
+            <div>
+              <header class="panel-head tight"><h3>Track</h3></header>
+              <label class="drop small" for="audioFile">
+                <img class="ico" src="/icons/bolt.svg" alt="" />
+                <span>Choose audio</span>
+                <small>mp3 · ogg · wav</small>
+              </label>
+              <input type="file" id="audioFile" accept="audio/*" hidden />
+              <p class="meta" id="audioNote" hidden></p>
+              <div class="theme-editor" id="themeEditor" hidden>
+                <input type="color" id="themeAccent" value="#b39dff" aria-label="accent" />
+                <input type="color" id="themeAccent2" value="#7dd3fc" aria-label="accent 2" />
+                <input type="color" id="themeBanner" value="#26262b" aria-label="banner" />
+                <button class="pill soft xs" id="btnSaveTheme" type="button">Apply colours</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+    </main>
+
+    <nav class="tabbar" aria-label="primary">
+      <button class="tab on" data-view="studio" type="button">
+        <img class="ico" src="/icons/add.svg" alt="" /><span>Create</span>
+      </button>
+      <button class="tab" data-view="feed" type="button">
+        <img class="ico" src="/icons/apps.svg" alt="" /><span>Feed</span>
+      </button>
+      <button class="tab" data-view="chats" type="button">
+        <img class="ico" src="/icons/image.svg" alt="" /><span>Chats</span>
+      </button>
+      <button class="tab bell" data-view="notices" type="button">
+        <span class="ico-wrap"><img class="ico" src="/icons/notifications.svg" alt="" /><i class="badge" id="tabBadge" hidden>0</i></span>
+        <span>Activity</span>
+      </button>
+      <button class="tab" data-view="profile" type="button">
+        <img class="ico" src="/icons/person.svg" alt="" /><span>Profile</span>
+      </button>
+    </nav>
+  </div>
+</div>
+
+<div class="modal" id="authModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <header class="modal-head">
+      <h2 id="authTitle">Sign in</h2>
+      <button class="icon-btn ghost" id="authClose" type="button" aria-label="close">
+        <img class="ico" src="/icons/close.svg" alt="" />
+      </button>
+    </header>
+
+    <button class="pill google" id="btnGoogle" type="button">
+      <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.6 30.2.5 24 .5 14.6.5 6.5 5.9 2.6 13.7l7.8 6C12.3 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-2.8-.4-4.1H24v8.2h12.8c-.3 2.1-1.7 5.2-4.8 7.3l7.5 5.8c4.4-4.1 7-10.1 7-17.2z"/><path fill="#FBBC05" d="M10.4 28.3a14.6 14.6 0 0 1 0-8.6l-7.8-6A23.6 23.6 0 0 0 0 24c0 3.8.9 7.4 2.6 10.3l7.8-6z"/><path fill="#34A853" d="M24 47.5c6.2 0 11.4-2 15.2-5.6l-7.5-5.8c-2 1.4-4.7 2.4-7.7 2.4-6.3 0-11.7-4.1-13.6-9.9l-7.8 6C6.5 42.1 14.6 47.5 24 47.5z"/></svg>
+      Continue with Google
+    </button>
+
+    <div class="or"><span>or</span></div>
+
+    <input class="input" id="acctNameInput" placeholder="Name" maxlength="32" autocomplete="username" />
+    <input class="input mono" id="acctKeyInput" placeholder="Key (optional)" autocomplete="off" />
+    <button class="pill primary" id="btnAccount" type="button">Continue</button>
+    <p class="auth-note" id="acctNote"></p>
+
+    <div class="key-reveal" id="keyReveal" hidden>
+      <p class="key-warn">Save this key. It is shown once.</p>
+      <code id="acctKey"></code>
+      <div class="row">
+        <button class="pill soft sm" id="btnCopyKey" type="button">Copy</button>
+        <button class="pill primary sm" id="btnKeyDone" type="button">Done</button>
+      </div>
+    </div>
+
+    <div class="row wrap modal-foot">
+      <button class="pill soft sm" id="btnAdult" type="button" hidden>Adult: off</button>
+      <button class="pill soft sm" id="btnLogout" type="button" hidden>Sign out</button>
+      <span class="muted" id="acctName" hidden>nobody</span>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="errorBanner" hidden>
+  <span class="toast-ico">!</span><span id="errorText"></span>
+  <button class="pill soft xs" id="errorClose" type="button">Dismiss</button>
+</div>
+
+<div class="console" id="consolePanel" hidden>
+  <header class="console-head">
+    <span><i class="dot-live"></i> Console</span>
+    <button class="pill soft xs" id="consoleClear" type="button">Clear</button>
+  </header>
+  <div class="term-log" id="consoleLog" aria-live="polite"></div>
+  <form class="term-input" id="consoleForm">
+    <span class="tp"><b>origin</b><span class="muted">@core</span> ❯</span>
+    <input id="consoleCmd" placeholder="help" autocomplete="off" spellcheck="false" aria-label="console" />
+  </form>
+</div>
+
+<span id="tbFile" hidden>origin</span>
+<span id="tbTag" hidden>live</span>
+<span id="valEdge" hidden>native</span>
+<select id="maxEdge" hidden>
+  <option value="0" selected>native</option>
+  <option value="2048">2048</option>
+  <option value="1536">1536</option>
+  <option value="1024">1024</option>
+</select>
+<span id="sbEngine" hidden></span>
+<span id="chipAbi" hidden></span>
+<span id="fetchAbi" hidden></span>
+<span id="fetchThreads" hidden></span>
+<span id="fetchUptime" hidden></span>
+<span id="sbStyles" hidden></span>
+<span id="sbThreads" hidden></span>
+<span id="sbFile" hidden></span>
+<span id="btnConsoleTop" hidden></span>
+<span id="btnExpand" hidden></span>
+<span id="btnOpen" hidden></span>
+<span id="btnSample" hidden></span>
+<span id="dropRef" hidden></span>
+<span id="refMeta" hidden></span>
+<span id="paneSession" hidden></span>
+<span id="paneBench" hidden></span>
+<span id="splitterDummy" hidden></span>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="/app.js"></script>
+</body>
+</html>
