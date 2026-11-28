@@ -1,0 +1,5 @@
+server/rust/target/
+server.log
+server.pid
+state/
+node_modules/
