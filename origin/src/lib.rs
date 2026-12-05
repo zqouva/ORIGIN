@@ -5,18 +5,29 @@
 //! expressed through `l0`, it is not part of ORIGIN yet.
 //!
 //! ```text
-//!   L4 language        text  ->  weighted tags -> scene
-//!   L3 reasoning       analogy · composition · abduction · refinement
-//!   L2 knowledge       claims, each with material evidence
-//!   L1 vocabulary      behavioural quotient of what was observed
-//!   L0 substrate       terms · check · eval · index · search · ledger · trace
-//!   G  grounding       an encoder fitted here, whose output is an observation
+//!   image pipeline (the target)
+//!     prompt        prose  -> semantic intent: subjects, parts, relations
+//!     visual_graph  intent -> entities, links, checkable constraints
+//!     composition   graph  -> placements, coverage order, focal list
+//!     synthesis     structure then appearance          (not built yet)
+//!     refinement    evaluate, revise, keep improvements (not built yet)
+//!     raster        linear-light canvas and scalar fields
+//!
+//!   reasoning substrate (retained)
+//!     L4 language        text  ->  weighted tags
+//!     L3 reasoning       analogy · composition · abduction · refinement
+//!     L2 knowledge       claims, each with material evidence
+//!     L1 vocabulary      behavioural quotient of what was observed
+//!     L0 substrate       terms · check · eval · index · search · ledger · trace
+//!     G  grounding       an encoder fitted here, whose output is an observation
 //! ```
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+pub mod composition;
 pub mod g;
+pub mod geom;
 pub mod image;
 pub mod l0;
 pub mod l1;
@@ -24,10 +35,13 @@ pub mod l2;
 pub mod l3;
 pub mod l4;
 pub mod net;
+pub mod prompt;
+pub mod raster;
 pub mod render;
 pub mod service;
 pub mod state;
 pub mod util;
+pub mod visual_graph;
 
 pub use state::App;
 

@@ -59,6 +59,7 @@ pub fn handle(app: &Arc<App>, req: &Request) -> Response {
             ))
         }
         ("POST", ["api", "generate"]) => generate(app, req),
+        ("POST", ["api", "intent"]) => intent(req),
         ("POST", ["api", "animate"]) => Response::err(
             501,
             "animation is not part of generation 0; the renderer composes still frames only",
@@ -274,6 +275,58 @@ fn generate(app: &Arc<App>, req: &Request) -> Response {
         }
     }
     Response::ok(out)
+}
+
+// -------------------------------------------------------------- the intent ---
+
+/// The front half of the image pipeline, inspectable over HTTP.
+///
+/// Prose in; semantic intent, visual graph, validation and composition plan out.
+/// No pixels: this route exists so the architecture's intermediate
+/// representations can be read, diffed and tested instead of being asserted in
+/// prose. When structure synthesis lands, the same route grows a raster.
+fn intent(req: &Request) -> Response {
+    let Some(j) = req.json() else {
+        return Response::err(400, "body is not JSON");
+    };
+    let Some(prompt) = j["prompt"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Response::err(400, "a prompt is required");
+    };
+    if prompt.len() > 400 {
+        return Response::err(400, "prompts are limited to 400 characters");
+    }
+    let w = j["width"].as_u64().unwrap_or(832).clamp(64, 4096) as usize;
+    let h = j["height"].as_u64().unwrap_or(1216).clamp(64, 4096) as usize;
+
+    let started = now_ms();
+    let semantic = crate::prompt::interpret(prompt);
+    let graph = crate::visual_graph::build(&semantic);
+    let validation = crate::visual_graph::validate(&graph);
+    let frame = crate::composition::Frame::new(w, h);
+    let plan = crate::composition::plan(&graph, frame);
+
+    Response::ok(json!({
+        "ok": true,
+        "engine": "origin.structure",
+        "stage": "plan",
+        "stages_built": ["prompt", "visual_graph", "composition"],
+        "stages_missing": [
+            "synthesis.structure",
+            "synthesis.appearance",
+            "refinement",
+            "raster.composite"
+        ],
+        "total_ms": (now_ms() - started) as f64,
+        "intent": semantic,
+        "graph": graph,
+        "validation": validation,
+        "plan": plan,
+        "note": "no pixels are produced at this stage; structure synthesis is next",
+    }))
 }
 
 // ----------------------------------------------------------------- styles ---

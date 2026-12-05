@@ -14,6 +14,8 @@ use serde_json::json;
 use crate::image::{self, Rgb};
 use crate::l4;
 
+pub mod mat2d;
+
 // --------------------------------------------------------------- operators --
 
 fn clamp01(v: f32) -> f32 {
@@ -748,6 +750,7 @@ pub fn generate(description: &str, w: usize, h: usize, seed: u64, look: &serde_j
     let kind = subjects
         .first()
         .cloned()
+        .or_else(|| l4::subject_in(description))
         .or_else(|| look.get("subject").and_then(|v| v.as_str()).map(|s| s.to_string()))
         .unwrap_or_else(|| "object".to_string());
 
@@ -765,9 +768,35 @@ pub fn generate(description: &str, w: usize, h: usize, seed: u64, look: &serde_j
 
     let mut rgb;
     let mut rubric;
+    // Two composition paths live side by side so the same prompt and seed can be
+    // rendered both ways: `gen0` is the original 2D height-field composer, `gen1`
+    // is the ray marcher. Default is the one that is actually a renderer.
+    let renderer = match look.get("renderer").and_then(|v| v.as_str()) {
+        Some("gen0") => "gen0",
+        _ => "gen1",
+    };
+    let samples = look
+        .get("samples")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(2)
+        .clamp(1, 3) as usize;
     loop {
         passes += 1;
-        rgb = compose_frame(w, h, seed, &pal, &kind, &parsed.params, zoom, contrast_boost);
+        rgb = if renderer == "gen0" {
+            compose_frame(w, h, seed, &pal, &kind, &parsed.params, zoom, contrast_boost)
+        } else {
+            mat2d::compose(
+                w,
+                h,
+                seed,
+                &pal,
+                &kind,
+                &parsed.params,
+                zoom,
+                contrast_boost,
+                samples,
+            )
+        };
         rubric = judge(&rgb);
         let total = rubric["total"].as_f64().unwrap_or(0.0);
         if total >= 0.62 || passes >= 3 {
@@ -794,6 +823,8 @@ pub fn generate(description: &str, w: usize, h: usize, seed: u64, look: &serde_j
     json!({
         "ok": true,
         "engine": "renderer",
+        "renderer": renderer,
+        "samples": samples,
         "engine_note": "composed with ORIGIN's own renderer — generation 0 has no trained image model",
         "png": crate::util::b64::encode(&png),
         "width": w,
