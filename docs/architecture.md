@@ -16,9 +16,11 @@ Every decision in this repository is meant to sit in exactly one layer.
 | **3. Applications** | The software people use: studio, renderer, community, composer. | `web/`, HTTP routes in `main.rs` |
 
 The rule: **if an explanation of ORIGIN needs the word "image", the explanation is wrong.**
-Deleting `server/cpp/origin_scene.cpp` from this repository must leave a project that is
+Deleting `server/cpp/gen2/` from this repository must leave a project that is
 still recognisably ORIGIN. It does: it leaves the learning architecture, its tests, its
-memory and its evaluation.
+memory and its evaluation. (This was tested literally: the previous visual generator,
+`origin_scene.cpp`, was deleted in the Generation 2 rewrite and nothing outside
+`server/cpp/gen2/` had to change except the build's file list.)
 
 ## Generations (research milestones, not releases)
 
@@ -59,13 +61,21 @@ the milestone.
 that learns quotients of short histories and composes ten operations is a research
 substrate, not general intelligence.
 
+> **Naming note.** These are the *architecture's* research milestones. The visual
+> project has its own Generation 2 and Generation 3 (`docs/gen2/`), which are
+> capability layers built on this architecture, not stages of it. When a document
+> says "Generation 2" without qualification, check which list it means.
+
 ## What the visual project is
 
-`server/cpp/origin_scene.cpp` constructs images from descriptions by raymarching a scene
-of primitives, with materials, lights, shadows and reflections. It is deterministic, it
-contains no model, and it is **one capability project** — an application of the
-architecture's ability to represent and construct, not its definition. It is allowed to
-be judged as an image system, separately from ORIGIN's research claims.
+`server/cpp/gen2/` constructs images from descriptions as a stack of flat 2D sheets:
+each sheet is a program over the canvas plane (a signed-distance mask and a paint
+model), composited in paint order, with volume read off the sheet's own distance
+field. It is deterministic, it contains no model and no learned parameter, and it is
+**one capability project** — an application of the architecture's ability to
+represent and construct, not its definition. It is allowed to be judged as an image
+system, separately from ORIGIN's research claims. The dossier is
+[`docs/gen2/`](gen2/00-index.md); the previous 3D raymarcher was removed.
 
 The stylizer (`origin_core.cpp`) and the `.origin` style format are the same kind of
 thing: capability work, useful and self-contained, not the architecture.

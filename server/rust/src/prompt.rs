@@ -60,8 +60,9 @@ pub struct Compiled {
 }
 
 /// Tag → canonical scene token. The token names are the renderer's vocabulary
-/// (`kRules` in origin_scene.cpp); anything not listed here still reaches the
-/// renderer as-is so a future rule can pick it up, and is reported as unknown.
+/// (the lexicon in `server/cpp/gen2/gen2_scene.cpp`); anything not listed here
+/// still reaches the renderer as-is so a future sheet can pick it up, and is
+/// reported as unknown.
 const SUBJECTS: &[(&str, &[&str])] = &[
     ("mug", &["mug", "cup", "teacup", "coffee cup", "coffee mug"]),
     ("bottle", &["bottle", "flask", "perfume", "vial"]),

@@ -128,16 +128,25 @@ int origin_stylize_baked(const origin_image *src, const origin_style_stats *styl
                          double strength, int max_edge, int screentone,
                          origin_image *out, origin_metrics *metrics);
 
-/* ---- Generation 3: constructive scene rendering ----
+/* ---- Generation 2: native 2D sheet-stack synthesis ----
  *
- * A description is interpreted into a scene of primitives with materials,
- * lights and a camera, then rendered by raymarching it. Pixels are constructed
- * from geometry and light, not sampled from a model: no weights, no noise-based
- * synthesis, no network. Deterministic for a given (description, size, seed,
- * frame, frame_count).
+ * A description is interpreted into a stack of flat sheets, each one a program
+ * over the canvas plane: a signed-distance mask and a paint model. Sheets are
+ * composited in paint order, like cels on a background. There is no camera, no
+ * 3D scene and no ray: `shot` changes the figure's scale and crop, and volume is
+ * read off each sheet's own distance field (a distance-transform normal), which
+ * is how a flat drawing gets lit.
  *
- * frame/frame_count > 1 advances the camera and subject, so an animation is a
- * sequence of independently constructed frames rather than blended ones. */
+ * Pixels are constructed, not sampled from a model: no weights, no diffusion,
+ * no noise-based synthesis, no network. The same description, size and seed
+ * always produce the same bytes, at any output resolution. Details and the
+ * honest limits: docs/gen2/D-invention.md and docs/gen2/E-generation-2.md.
+ *
+ * `objects` in the metrics below counts composited sheets (the field is kept
+ * for ABI compatibility); `lights` counts light rigs in the scene.
+ *
+ * frame/frame_count > 1 moves the rig's pose parameters, so an animation is a
+ * sequence of independently constructed frames, never blended ones. */
 typedef struct {
     double seconds;
     int width;

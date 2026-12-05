@@ -3,3 +3,12 @@ server.log
 server.pid
 state/
 node_modules/
+.venv/
+__pycache__/
+*.pyc
+
+# tagllm: build outputs and checkpoints are reproducible, not source
+tagllm-data/
+tagllm-ckpt/
+*.pt
+
