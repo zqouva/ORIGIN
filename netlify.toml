@@ -1,4 +1,0 @@
-# The site's web client lives in web/. The Rust API server (server/) is not
-# run by Netlify; see docs/deploy.md for running it separately.
-[build]
-  publish = "web"

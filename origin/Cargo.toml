@@ -1,0 +1,23 @@
+[package]
+name = "origin"
+version = "0.0.0"
+edition = "2021"
+description = "ORIGIN — a reasoning substrate, rebuilt from generation 0"
+
+[lib]
+name = "origin"
+path = "src/lib.rs"
+
+[[bin]]
+name = "origind"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+panic = "abort"
