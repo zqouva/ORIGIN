@@ -1,5 +1,12 @@
-server/rust/target/
-server.log
-server.pid
+# Rust
+/origin/target/
+**/*.rs.bk
+
+# service state: accounts, media, ledger, trainer control
+/state/
+/origin/state/
 state/
-node_modules/
+
+# local environment
+.env
+*.log
