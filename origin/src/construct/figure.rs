@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 
 use crate::prompt::{AttrKey, Category, Subject};
 
+use super::anatomy::{self, profile};
 use super::curve::{Affine, Path, Pt};
 use super::paint::{named, skin, Paint, Rgb};
 use super::{Cell, Scene};
@@ -159,6 +160,11 @@ struct Fig {
     hair: (Rgb, Rgb),
     eye: Rgb,
     garment: Option<(Rgb, Rgb)>,
+    /// Long cut (robe/coat/dress/kimono/cloak): below-knee shell, wide
+    /// sleeves, sash. Selected by the garment noun, not by a preset figure.
+    garment_long: bool,
+    umbrella: Option<Rgb>,
+    umbrella_translucent: bool,
     bow: Option<Rgb>,
     style: HairStyle,
     c: Controls,
@@ -193,6 +199,47 @@ pub fn build(scene: &mut Scene, spec: FigureSpec) -> FigureTrace {
                 .unwrap_or_else(|| Rgb::hex("#efe9dc"));
             (base, base.darken(0.22))
         });
+
+    // Garment cut follows the noun: a robe is not a longer shirt, it is a
+    // different shell (hem, sleeve, neckline, sash all change in draw_clothes).
+    let garment_long = spec
+        .subject
+        .of(Category::Garment)
+        .first()
+        .map(|g| {
+            let n = g.noun.to_ascii_lowercase();
+            n.contains("robe")
+                || n.contains("kimono")
+                || n.contains("coat")
+                || n.contains("cloak")
+                || n.contains("dress")
+        })
+        .unwrap_or(false);
+
+    // An umbrella accessory is constructed geometry with its own translucency
+    // property, not an ignored noun (see draw_umbrella).
+    let umbrella_part = spec
+        .subject
+        .of(Category::Accessory)
+        .iter()
+        .find(|c| c.noun.to_ascii_lowercase().contains("umbrella"));
+    let umbrella = umbrella_part.map(|c| {
+        c.attributes
+            .get(&AttrKey::Color)
+            .and_then(|a| named(&a.value))
+            .unwrap_or_else(|| Rgb::hex("#8d6b7a"))
+    });
+    let umbrella_translucent = umbrella_part
+        .map(|c| {
+            c.attributes
+                .get(&AttrKey::Material)
+                .map(|a| {
+                    let v = a.value.to_ascii_lowercase();
+                    v.contains("translucent") || v.contains("transparent") || v.contains("sheer")
+                })
+                .unwrap_or(false)
+        })
+        .unwrap_or(false);
 
     let bow = spec
         .subject
@@ -261,6 +308,9 @@ pub fn build(scene: &mut Scene, spec: FigureSpec) -> FigureTrace {
         hair: (hair_base, hair_base.lighten(0.22)),
         eye,
         garment,
+        garment_long,
+        umbrella,
+        umbrella_translucent,
         bow,
         style,
         c,
@@ -301,6 +351,7 @@ impl Fig {
         self.draw_hair_front(scene, &mut trace);
         self.draw_clothes(scene, &mut trace);
         self.draw_bow(scene, &mut trace);
+        self.draw_umbrella(scene, &mut trace);
 
         trace
             .ports
@@ -356,33 +407,34 @@ impl Fig {
         trace.parts.push(("figure.torso".into(), "figure.anatomy/1".into()));
 
         // Legs: separate contours, so the negative space between the thighs is
-        // frame, not an artefact of a union.
+        // frame, not an artefact of a union. The outer line carries the
+        // anatomical stations — thigh mass, knee, calf bulge below the knee,
+        // narrow ankle — instead of a straight taper.
         for (side, sx) in [(-1.0f32, -1.0f32), (1.0, 1.0)] {
             let knee_x = sx * 0.32;
             let ankle_x = sx * 0.28;
             let leg = self.path(
                 &[
                     (sx * a::HIP_X * 0.82, a::HIP_Y + 0.02),
-                    (sx * a::HIP_X * 0.70, a::HIP_Y + 0.55),
-                    (knee_x + sx * 0.05, a::KNEE_Y),
-                    (knee_x, a::KNEE_Y + 0.35),
-                    (ankle_x + sx * 0.05, a::ANKLE_Y - 0.35),
+                    (sx * a::HIP_X * 0.76, a::HIP_Y + 0.45),
+                    (sx * 0.42, a::KNEE_Y - 0.55),
+                    (knee_x + sx * 0.07, a::KNEE_Y),
+                    (knee_x + sx * 0.03, a::KNEE_Y + 0.30),
+                    (sx * 0.36, a::KNEE_Y + 0.78), // calf bulge
+                    (ankle_x + sx * 0.06, a::ANKLE_Y - 0.30),
                     (ankle_x, a::ANKLE_Y),
-                    (sx * 0.19, a::SOLE_Y - 0.04),
-                    (sx * 0.02, a::SOLE_Y),
-                    (sx * 0.02, a::ANKLE_Y + 0.05),
-                    (sx * 0.07, a::KNEE_Y),
+                    (sx * 0.19, a::ANKLE_Y + 0.12),
+                    (sx * 0.16, a::ANKLE_Y + 0.02),
+                    (sx * 0.09, a::KNEE_Y + 0.10),
                     (sx * 0.10, a::CROTCH_Y - 0.08),
                 ],
                 true,
                 1.0,
             );
             self.add(scene, "figure.leg", leg, 110, body);
-            let shoe = Path::ellipse(
-                self.px(ankle_x + sx * 0.02, a::SOLE_Y - 0.03),
-                self.unit * 0.13,
-                self.unit * 0.055,
-            );
+            // Shoe: a heel-to-toe contour pointing outward, not an ellipse.
+            let shoe_pts = anatomy::foot_outline((ankle_x, a::ANKLE_Y), sx, a::SOLE_Y - a::ANKLE_Y);
+            let shoe = self.path(&shoe_pts, true, 1.0);
             self.add(
                 scene,
                 "figure.shoe",
@@ -395,8 +447,11 @@ impl Fig {
             }
         }
 
-        // Arms. Two tapered segments each, plus a hand: the elbow is a bend in a
-        // spine, and the wrist narrows, so the limb reads as an arm.
+        // Arms: profile outlines (anatomy::profiled_limb), not linear tapers.
+        // Each segment is a closed contour whose width follows the muscle
+        // profile — deltoid bulge, forearm bulge, narrow wrist — and the
+        // forearm overlaps the elbow so the limb reads as one continuous form.
+        // The hand is a single palm-to-fingertip contour with a thumb wedge.
         for (side, lift) in [(1.0f32, self.c.arm_lift_r), (-1.0, self.c.arm_lift_l)] {
             let shoulder = (side * a::SHOULDER_X * 0.90, a::SHOULDER_Y + 0.02);
             let theta = lift;
@@ -406,15 +461,27 @@ impl Fig {
             // look like a broom.
             let drop = theta * 0.30 + side * 0.06;
             let wrist = self.joint(elbow, drop, a::FOREARM);
-            let upper = self.ribbon(&[shoulder, elbow], 0.27, 0.19);
-            let fore = self.ribbon(&[elbow, wrist], 0.19, 0.12);
-            self.add(scene, "figure.arm.upper", upper, 118, body);
-            self.add(scene, "figure.arm.fore", fore, 119, body);
-            let hand = Path::ellipse(
-                self.px(wrist.0 + drop.sin() * 0.10, wrist.1 + drop.cos() * 0.10),
-                self.unit * 0.085,
-                self.unit * 0.15,
+            let upper_mid = (
+                shoulder.0 + (elbow.0 - shoulder.0) * 0.45,
+                shoulder.1 + (elbow.1 - shoulder.1) * 0.45,
             );
+            let upper_pts = anatomy::profiled_limb(&[shoulder, upper_mid, elbow], profile::UPPER_ARM);
+            let upper = self.path(&upper_pts, true, 1.0);
+            self.add(scene, "figure.arm.upper", upper, 118, body);
+            // Forearm starts above the elbow so the joint has no seam gap.
+            let fore_start = (
+                elbow.0 - drop.sin() * 0.14,
+                elbow.1 - drop.cos() * 0.14,
+            );
+            let fore_mid = (
+                fore_start.0 + (wrist.0 - fore_start.0) * 0.35,
+                fore_start.1 + (wrist.1 - fore_start.1) * 0.35,
+            );
+            let fore_pts = anatomy::profiled_limb(&[fore_start, fore_mid, wrist], profile::FOREARM);
+            let fore = self.path(&fore_pts, true, 1.0);
+            self.add(scene, "figure.arm.fore", fore, 119, body);
+            let hand_pts = anatomy::hand_outline(wrist, drop, 0.42, 0.165, -side);
+            let hand = self.path(&hand_pts, true, 1.0);
             self.add(scene, "figure.hand", hand, 120, body);
             scene.port(
                 &format!("{}/shoulder.{}", self.id, if side > 0.0 { "r" } else { "l" }),
@@ -443,6 +510,16 @@ impl Fig {
             1.0,
         );
         self.add(scene, "figure.neck", neck, 111, Paint::gradient(light.darken(0.12), dark, 90.0, self.unit));
+        // Chin shadow cast onto the upper neck: the head is above it, so the
+        // shadow belongs to the head's form, not to the neck's gradient.
+        let neck_shadow = self.ellipse(0.0, a::NECK - 0.04, 0.115, 0.055);
+        self.add(
+            scene,
+            "figure.neck-shadow",
+            neck_shadow,
+            112,
+            Paint::flat(dark.darken(0.30)).alpha(0.45),
+        );
     }
 
     // ------------------------------------------------------------------ head ---
@@ -478,20 +555,25 @@ impl Fig {
             self.add(scene, "figure.ear", ear, 112, skin_paint);
         }
 
-        // Face. Anime proportions: the eye line sits low, the features are small
-        // and close to the centre line.
+        // Face. Features are placed by anatomical fractions of head height
+        // (crown 0 → chin 1.02): eye line ≈ 0.58, brow ≈ 0.13 above the eye
+        // line, nose tip ≈ 0.75, mouth ≈ 0.85. The previous placement (brow
+        // 0.17 above a hexagonal sclera with a small centred iris) is what
+        // produced the googly-eye read; the eye is now a tall almond whose
+        // iris touches the upper lash, with a thick tapered lash line.
         let ink = Rgb::hex("#2a1c18");
         for side in [-1.0f32, 1.0] {
             let ex = side * 0.135;
-            let ey = 0.60;
+            let ey = 0.58;
             let sclera = self.path(
                 &[
-                    (ex - 0.090, ey + 0.006),
-                    (ex - 0.024, ey - 0.064),
-                    (ex + 0.066, ey - 0.052),
-                    (ex + 0.090, ey + 0.006),
-                    (ex + 0.024, ey + 0.052),
-                    (ex - 0.048, ey + 0.046),
+                    (ex - 0.095, ey + 0.012),
+                    (ex - 0.052, ey - 0.056),
+                    (ex + 0.018, ey - 0.076),
+                    (ex + 0.084, ey - 0.030),
+                    (ex + 0.090, ey + 0.016),
+                    (ex + 0.028, ey + 0.056),
+                    (ex - 0.046, ey + 0.050),
                 ],
                 true,
                 1.0,
@@ -503,17 +585,17 @@ impl Fig {
                 118,
                 Paint::flat(Rgb::hex("#f4eee8")),
             );
-            let iris = self.ellipse(ex + 0.006, ey, 0.044, 0.054);
+            let iris = self.ellipse(ex + 0.008, ey - 0.006, 0.048, 0.062);
             self.add(
                 scene,
                 "figure.iris",
                 iris,
                 119,
-                Paint::radial(self.eye.lighten(0.18), self.eye.darken(0.55), self.unit * 0.06),
+                Paint::radial(self.eye.lighten(0.18), self.eye.darken(0.55), self.unit * 0.065),
             );
-            let pupil = self.ellipse(ex + 0.006, ey + 0.004, 0.019, 0.031);
+            let pupil = self.ellipse(ex + 0.008, ey + 0.002, 0.020, 0.032);
             self.add(scene, "figure.pupil", pupil, 120, Paint::flat(Rgb::hex("#120c0a")));
-            let glint = self.ellipse(ex - 0.004, ey - 0.018, 0.011, 0.013);
+            let glint = self.ellipse(ex - 0.006, ey - 0.026, 0.013, 0.016);
             self.add(
                 scene,
                 "figure.glint",
@@ -521,27 +603,53 @@ impl Fig {
                 121,
                 Paint::flat(Rgb::hex("#ffffff")).alpha(0.92),
             );
-            // Upper lash: a thick tapered line is what makes the eye read as an
-            // eye at 40 px.
+            let glint2 = self.ellipse(ex + 0.018, ey + 0.030, 0.007, 0.009);
+            self.add(
+                scene,
+                "figure.glint",
+                glint2,
+                121,
+                Paint::flat(Rgb::hex("#ffffff")).alpha(0.55),
+            );
+            // Upper lash: a thick tapered line along the top of the almond is
+            // what makes the eye read as an eye at 40 px. Widths are in head
+            // units (× unit in px), so 0.05 ≈ 2.7 px at unit 55.
             let lash = self.ribbon(
                 &[
-                    (ex - 0.094, ey - 0.004),
-                    (ex - 0.024, ey - 0.070),
-                    (ex + 0.062, ey - 0.058),
-                    (ex + 0.096, ey - 0.006),
+                    (ex - 0.100, ey - 0.002),
+                    (ex - 0.040, ey - 0.066),
+                    (ex + 0.028, ey - 0.080),
+                    (ex + 0.096, ey - 0.024),
                 ],
-                0.012,
-                0.026,
+                0.030,
+                0.052,
             );
             self.add(scene, "figure.lash", lash, 122, Paint::flat(ink));
+            // Lower lash: thin, quieter than the upper line.
+            let lower = self.ribbon(
+                &[
+                    (ex - 0.070, ey + 0.038),
+                    (ex + 0.005, ey + 0.056),
+                    (ex + 0.070, ey + 0.030),
+                ],
+                0.010,
+                0.014,
+            );
+            self.add(
+                scene,
+                "figure.lash.lower",
+                lower,
+                118,
+                Paint::flat(ink).alpha(0.55),
+            );
             let brow = self.ribbon(
                 &[
-                    (ex - 0.07, 0.455),
-                    (ex - 0.01, 0.425),
-                    (ex + 0.06, 0.44),
+                    (ex - 0.075, 0.465),
+                    (ex - 0.010, 0.438),
+                    (ex + 0.065, 0.452),
                 ],
-                0.014,
-                0.008,
+                0.028,
+                0.016,
             );
             self.add(
                 scene,
@@ -550,9 +658,18 @@ impl Fig {
                 121,
                 Paint::flat(self.hair.0.darken(0.25)),
             );
+            // Cheek blush: a soft alpha wash, part of the anime face grammar.
+            let blush = self.ellipse(side * 0.205, 0.725, 0.058, 0.030);
+            self.add(
+                scene,
+                "figure.blush",
+                blush,
+                117,
+                Paint::flat(Rgb::hex("#d97b6a")).alpha(0.30),
+            );
         }
-        // Nose: a short shadow, not a shape.
-        let nose = self.ribbon(&[(0.012, 0.70), (0.022, 0.745)], 0.008, 0.012);
+        // Nose: a short shadow stroke at the nose-tip fraction, not a shape.
+        let nose = self.ribbon(&[(0.014, 0.715), (0.026, 0.758)], 0.014, 0.020);
         self.add(
             scene,
             "figure.nose",
@@ -560,7 +677,7 @@ impl Fig {
             118,
             Paint::flat(dark.darken(0.25)).alpha(0.8),
         );
-        let mouth = self.ribbon(&[(-0.035, 0.855), (0.0, 0.868), (0.035, 0.858)], 0.006, 0.006);
+        let mouth = self.ribbon(&[(-0.042, 0.848), (0.0, 0.864), (0.042, 0.850)], 0.013, 0.013);
         self.add(
             scene,
             "figure.mouth",
@@ -742,6 +859,40 @@ impl Fig {
                 .ink(base.darken(0.55), (self.unit * 0.016).max(0.6));
             self.add(scene, &format!("{role}.{tag}"), ribbon, 106, paint);
         }
+        // Strand separation + a highlight following the main lock's spine:
+        // two thin dark seams between the locks and one light ribbon along
+        // the outer lock, so the tail reads as gathered strands, not a slab.
+        for drift in [0.05f32, -0.04] {
+            let seam_pts = [
+                (x0 + drift * 0.4, y0 + 0.04),
+                (x0 + out * 0.62 + drift, y0 + len * 0.22),
+                (x0 + out * 0.80 + drift * 1.4, y0 + len * 0.58),
+                (x0 + out * 0.72 + drift, y0 + len * 0.97),
+            ];
+            let seam = self.ribbon(&seam_pts, 0.020, 0.008);
+            self.add(
+                scene,
+                &format!("{role}.seam"),
+                seam,
+                107,
+                Paint::flat(base.darken(0.45)).alpha(0.55),
+            );
+        }
+        let hl_pts = [
+            (x0 + 0.02, y0 + 0.02),
+            (x0 + out * 0.34, y0 - 0.10),
+            (x0 + out * 0.64, y0 + len * 0.24),
+            (x0 + out * 0.80, y0 + len * 0.56),
+            (x0 + out * 0.84, y0 + len * 0.82),
+        ];
+        let hl = self.ribbon(&hl_pts, 0.055, 0.012);
+        self.add(
+            scene,
+            &format!("{role}.highlight"),
+            hl,
+            107,
+            Paint::flat(hi.lighten(0.10)).alpha(0.55),
+        );
         trace.parts.push((role.into(), "hair.strand/1".into()));
     }
 
@@ -773,24 +924,52 @@ impl Fig {
         self.add(scene, "hair.cap", cap, 116, paint);
         trace.parts.push(("hair.cap".into(), "hair.mass/1".into()));
 
-        // Bangs: three locks with pointed tips falling past the brow.
-        for (i, (cx, tip)) in [(-0.17f32, 0.66f32), (0.0, 0.72), (0.18, 0.62)]
-            .iter()
-            .enumerate()
+        // Cap highlights: thin ribbons following the scalp growth direction,
+        // so the crown catches light along the strands rather than uniformly.
+        for off in [-0.13f32, 0.0, 0.13] {
+            let hl = self.ribbon(
+                &[
+                    (off * 0.45, -0.13),
+                    (off * 0.95, 0.06),
+                    (off * 1.35, 0.22),
+                ],
+                0.038,
+                0.018,
+            );
+            self.add(
+                scene,
+                "hair.highlight",
+                hl,
+                118,
+                Paint::flat(hi.lighten(0.10)).alpha(0.50),
+            );
+        }
+
+        // Bangs: five locks with pointed tips of staggered length falling
+        // past the brow line.
+        for (i, (cx, tip)) in [
+            (-0.24f32, 0.60f32),
+            (-0.12, 0.68),
+            (0.0, 0.73),
+            (0.12, 0.66),
+            (0.24, 0.58),
+        ]
+        .iter()
+        .enumerate()
         {
             let (cx, tip) = (*cx, *tip);
             let lock = self.path(
                 &[
-                    (cx - 0.13, 0.14),
-                    (cx + 0.13, 0.17),
-                    (cx + 0.10, tip - 0.10),
-                    (cx + 0.01, tip),
-                    (cx - 0.09, tip - 0.16),
+                    (cx - 0.105, 0.13),
+                    (cx + 0.105, 0.16),
+                    (cx + 0.075, tip - 0.09),
+                    (cx + 0.008, tip),
+                    (cx - 0.070, tip - 0.15),
                 ],
                 true,
                 1.0,
             );
-            let p = if i == 1 {
+            let p = if i == 2 {
                 Paint::gradient(hi, base, 265.0, self.unit).ink(base.darken(0.55), 0.8)
             } else {
                 paint
@@ -821,8 +1000,16 @@ impl Fig {
             return;
         };
         let loose = self.c.looseness;
-        let wide = 0.05 * loose;
-        let hem = a::HIP_Y + 0.45 + 0.12 * loose;
+        // Cut is selected by the garment noun (build()): a robe/coat/dress/
+        // kimono is a long shell with wide sleeves and a sash; a shirt/blouse
+        // is the hip-length shell. Same torso landmarks, different contour.
+        let long = self.garment_long;
+        let wide = 0.05 * loose + if long { 0.07 } else { 0.0 };
+        let hem = if long {
+            a::KNEE_Y + 0.55
+        } else {
+            a::HIP_Y + 0.45 + 0.12 * loose
+        };
         // Tension below 1 and extra landmarks at the shoulders: a smooth spline
         // through a sharp corner overshoots, and the overshoot was the spike at
         // the collarbone.
@@ -835,10 +1022,10 @@ impl Fig {
                 (a::BUST_X + wide + 0.04, a::BUST_Y),
                 (a::WAIST_X + wide + 0.08, a::WAIST_Y + 0.02),
                 (a::HIP_X + wide + 0.08, a::HIP_Y + 0.04),
-                (a::HIP_X + wide + 0.04, hem),
+                (a::HIP_X + wide + if long { 0.18 } else { 0.04 }, hem),
                 (0.22, hem + 0.10),
                 (-0.22, hem + 0.10),
-                (-a::HIP_X - wide - 0.04, hem),
+                (-a::HIP_X - wide - if long { 0.18 } else { 0.04 }, hem),
                 (-a::HIP_X - wide - 0.08, a::HIP_Y + 0.04),
                 (-a::WAIST_X - wide - 0.08, a::WAIST_Y + 0.02),
                 (-a::BUST_X - wide - 0.04, a::BUST_Y),
@@ -854,13 +1041,14 @@ impl Fig {
         let paint = Paint::gradient(base, dark, 210.0, self.unit * 2.0)
             .ink(dark.darken(0.35), (self.unit * 0.02).max(0.8))
             .shadow(0.3);
-        self.add(scene, "garment.shirt", shirt, 114, paint);
-        // The open neckline: a patch of the body the shirt does not cover, so the
-        // collar reads as an opening rather than as a painted V.
+        self.add(scene, "garment.shell", shirt, 114, paint);
+        // The open neckline: a patch of the body the garment does not cover, so
+        // the collar reads as an opening rather than as a painted V. A long
+        // robe/kimono cut opens deeper, to the chest.
         let neckline = self.path(
             &[
                 (-0.12, a::NECK + 0.02),
-                (0.0, a::NECK + 0.30),
+                (0.0, a::NECK + if long { 0.58 } else { 0.30 }),
                 (0.12, a::NECK + 0.02),
             ],
             true,
@@ -873,14 +1061,50 @@ impl Fig {
             115,
             Paint::flat(self.skin.0.darken(0.12)),
         );
-        trace.parts.push(("garment.shirt".into(), "cloth.shell/1".into()));
+        trace.parts.push(("garment.shell".into(), "cloth.shell/1".into()));
 
-        // Sleeves ride on the upper arm, so they move when the arm moves.
+        if long {
+            // Sash: a band tied at the waist over the shell. Its width follows
+            // the shell contour at the waist, so it sits on the garment.
+            let sash = self.path(
+                &[
+                    (-(a::WAIST_X + wide + 0.10), a::WAIST_Y - 0.10),
+                    (a::WAIST_X + wide + 0.10, a::WAIST_Y - 0.10),
+                    (a::WAIST_X + wide + 0.12, a::WAIST_Y + 0.13),
+                    (-(a::WAIST_X + wide + 0.12), a::WAIST_Y + 0.13),
+                ],
+                true,
+                0.5,
+            );
+            self.add(
+                scene,
+                "garment.sash",
+                sash,
+                116,
+                Paint::flat(dark.darken(0.28)).ink(dark.darken(0.5), 0.8),
+            );
+            trace.parts.push(("garment.sash".into(), "cloth.shell/1".into()));
+        }
+
+        // Sleeves ride on the upper arm, so they move when the arm moves. A
+        // long cut flares to a wide cuff (profile outline); a shirt sleeve is
+        // a short tapered ribbon.
         for (side, lift) in [(1.0f32, self.c.arm_lift_r), (-1.0, self.c.arm_lift_l)] {
             let shoulder = (side * a::SHOULDER_X * 0.90, a::SHOULDER_Y + 0.02);
-            let end = self.joint(shoulder, lift, a::UPPER_ARM * 0.60);
-            let sleeve = self.ribbon(&[shoulder, end], 0.31 + wide, 0.25 + wide);
-            self.add(scene, "garment.sleeve", sleeve, 122, paint);
+            if long {
+                let end = self.joint(shoulder, lift, a::UPPER_ARM * 0.78);
+                let mid = (
+                    shoulder.0 + (end.0 - shoulder.0) * 0.5,
+                    shoulder.1 + (end.1 - shoulder.1) * 0.5,
+                );
+                let pts = anatomy::limb_outline(&[shoulder, mid, end], &[0.165 + wide * 0.4, 0.155 + wide * 0.4, 0.215 + wide * 0.4]);
+                let sleeve = self.path(&pts, true, 1.0);
+                self.add(scene, "garment.sleeve", sleeve, 122, paint);
+            } else {
+                let end = self.joint(shoulder, lift, a::UPPER_ARM * 0.60);
+                let sleeve = self.ribbon(&[shoulder, end], 0.31 + wide, 0.25 + wide);
+                self.add(scene, "garment.sleeve", sleeve, 122, paint);
+            }
         }
 
         // Folds are strokes rooted at the hem, not noise: two long ones where the
@@ -904,6 +1128,104 @@ impl Fig {
             self.add(scene, "garment.fold", f, 115, if i % 2 == 0 { fold } else { fold.alpha(0.4) });
         }
         trace.parts.push(("garment.fold".into(), "cloth.fold/1".into()));
+    }
+
+    // -------------------------------------------------------------- umbrella --
+
+    /// A held umbrella: shaft from the right wrist port to an apex above the
+    /// head, a scalloped canopy dome, and ribs from apex to canopy edge.
+    /// Translucency is a paint property (`translucent` material → alpha 0.5);
+    /// the evaluator measures it from the emitted paint, not from a claim.
+    fn draw_umbrella(&self, scene: &mut Scene, trace: &mut FigureTrace) {
+        let Some(colour) = self.umbrella else { return };
+        let shoulder = (a::SHOULDER_X * 0.90, a::SHOULDER_Y + 0.02);
+        let theta = self.c.arm_lift_r;
+        let elbow = self.joint(shoulder, theta, a::UPPER_ARM * 0.62);
+        let drop = theta * 0.30 + 0.06;
+        let wrist = self.joint(elbow, drop, a::FOREARM);
+        let apex = (0.22f32, -1.05f32);
+
+        let shaft = self.ribbon(
+            &[wrist, (0.34, 1.15), (apex.0 + 0.03, apex.1 + 0.55), apex],
+            0.038,
+            0.030,
+        );
+        self.add(
+            scene,
+            "umbrella.shaft",
+            shaft,
+            127,
+            Paint::flat(Rgb::hex("#2b2118")),
+        );
+
+        // Canopy: dome arc over the top, scalloped lower edge back underneath.
+        let canopy_pts = [
+            (-1.18f32, -0.42f32),
+            (-0.92, -0.92),
+            (-0.40, -1.16),
+            (apex.0, -1.30),
+            (0.84, -1.16),
+            (1.22, -0.92),
+            (1.48, -0.42),
+            (1.18, -0.33),
+            (0.90, -0.47),
+            (0.62, -0.33),
+            (apex.0 + 0.10, -0.47),
+            (0.04, -0.33),
+            (-0.24, -0.47),
+            (-0.52, -0.33),
+            (-0.80, -0.47),
+            (-1.02, -0.33),
+        ];
+        let canopy = self.path(&canopy_pts, true, 0.75);
+        let alpha = if self.umbrella_translucent { 0.50 } else { 0.88 };
+        let canopy_paint = Paint::gradient(colour.lighten(0.10), colour.darken(0.22), 255.0, self.unit * 1.6)
+            .ink(colour.darken(0.5), (self.unit * 0.018).max(0.7))
+            .alpha(alpha);
+        self.add(scene, "umbrella.canopy", canopy, 128, canopy_paint);
+
+        // Ribs: from the apex to each scallop valley, opaque over the canopy.
+        for (ex, ey) in [
+            (-1.05f32, -0.40f32),
+            (-0.55, -0.40),
+            (0.02, -0.40),
+            (0.58, -0.40),
+            (1.12, -0.40),
+        ] {
+            let rib = self.ribbon(
+                &[
+                    (apex.0, apex.1 - 0.18),
+                    ((apex.0 + ex) * 0.5, -0.95),
+                    (ex, ey),
+                ],
+                0.022,
+                0.014,
+            );
+            self.add(
+                scene,
+                "umbrella.rib",
+                rib,
+                129,
+                Paint::flat(colour.darken(0.42)).alpha(0.85),
+            );
+        }
+        // Ferrule tip above the apex.
+        let tip = self.ribbon(&[apex, (apex.0, apex.1 - 0.22)], 0.035, 0.010);
+        self.add(
+            scene,
+            "umbrella.tip",
+            tip,
+            129,
+            Paint::flat(colour.darken(0.42)),
+        );
+        scene.port(
+            &format!("{}/umbrella", self.id),
+            self.px(apex.0, apex.1),
+            0.0,
+            self.unit,
+        );
+        trace.parts.push(("umbrella.canopy".into(), "prop.umbrella/1".into()));
+        trace.ports.push(format!("{}/umbrella", self.id));
     }
 
     // ------------------------------------------------------------------- bow ---
@@ -1023,14 +1345,53 @@ mod tests {
         let (scene, _) = built("a girl in a loose white shirt");
         let torso = scene.role_bounds("figure.torso").unwrap();
         let shirt = scene.group_roles("char-1");
-        assert!(shirt.iter().any(|r| *r == "garment.shirt"));
-        let g = scene.role_bounds("garment.shirt").unwrap();
+        assert!(shirt.iter().any(|r| *r == "garment.shell"));
+        let g = scene.role_bounds("garment.shell").unwrap();
         assert!(
             g.y0 <= torso.y0 + torso.h() * 0.15,
             "the shirt starts at the neck: {g:?} vs {torso:?}"
         );
         let head = scene.role_bounds("figure.head").unwrap();
         assert!(g.y0 > head.y0, "the shirt must not reach the skull");
+    }
+
+    #[test]
+    fn a_robe_is_a_longer_shell_than_a_shirt_not_the_same_contour() {
+        let (shirt, _) = built("a girl in a loose white shirt");
+        let (robe, _) = built("a girl in a black robe");
+        let s = shirt.role_bounds("garment.shell").unwrap();
+        let r = robe.role_bounds("garment.shell").unwrap();
+        assert!(
+            r.y1 > s.y1 + 20.0,
+            "robe hem {r:?} must fall well below shirt hem {s:?}"
+        );
+        assert_eq!(robe.role_count("garment.sash"), 1, "a robe is tied with a sash");
+        assert_eq!(shirt.role_count("garment.sash"), 0);
+    }
+
+    #[test]
+    fn an_umbrella_is_built_and_its_translucency_is_in_the_paint() {
+        let (scene, _) = built("a girl with a translucent umbrella in the rain");
+        assert!(scene.role_count("umbrella.canopy") >= 1, "canopy missing");
+        assert!(scene.role_count("umbrella.rib") >= 3, "ribs missing");
+        let canopy = scene
+            .surfaces
+            .iter()
+            .find(|s| s.role == "umbrella.canopy")
+            .unwrap();
+        assert!(canopy.paint.alpha < 0.65, "translucent canopy alpha {}", canopy.paint.alpha);
+        assert!(scene.ports.contains_key("char-1/umbrella"));
+    }
+
+    #[test]
+    fn hands_are_contours_with_a_wrist_and_a_tip_not_ellipses() {
+        let (scene, _) = built("a girl standing");
+        assert_eq!(scene.role_count("figure.hand"), 2);
+        // Each hand outline spans from wrist to fingertip: taller than wide.
+        for surf in scene.surfaces.iter().filter(|s| s.role == "figure.hand") {
+            let b = surf.path.bounds();
+            assert!(b.h() > b.w(), "hand outline {b:?}");
+        }
     }
 
     #[test]

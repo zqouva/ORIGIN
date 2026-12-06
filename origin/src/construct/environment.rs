@@ -207,6 +207,65 @@ fn street(scene: &mut Scene, env: &Env) -> Vec<(String, String)> {
     scene.add("scene/wall", "wall.left", wall_l.clone(), -90, wall_paint);
     scene.add("scene/wall", "wall.right", wall_r, -90, wall_paint);
 
+    // Windows on the near walls, placed by bilinear interpolation on the wall
+    // quads so they shrink toward the vanishing point with the wall itself.
+    // (Previously the walls were blank triangles filling the frame edges.)
+    {
+        let wall_win = |tl: Pt, tr: Pt, bl: Pt, br: Pt, u: f32, v: f32| -> Pt {
+            let top = tl.lerp(tr, u);
+            let bot = bl.lerp(br, u);
+            top.lerp(bot, v)
+        };
+        let walls: [(Pt, Pt, Pt, Pt); 2] = [
+            (
+                Pt::new(0.0, h * 0.02),
+                Pt::new(w * 0.31, horizon - h * 0.10),
+                Pt::new(0.0, h * 1.02),
+                Pt::new(w * 0.31, horizon + h * 0.10),
+            ),
+            (
+                Pt::new(w, h * 0.01),
+                Pt::new(w * 0.69, horizon - h * 0.10),
+                Pt::new(w, h * 1.02),
+                Pt::new(w * 0.69, horizon + h * 0.10),
+            ),
+        ];
+        let mut wr = Rng::new(env.seed ^ 0x51ab);
+        for (tl, tr, bl, br) in walls {
+            for ci in 0..3 {
+                for ri in 0..3 {
+                    if wr.next() > 0.62 {
+                        continue;
+                    }
+                    let u0 = 0.12 + ci as f32 * 0.30;
+                    let v0 = 0.16 + ri as f32 * 0.24;
+                    let (du, dv) = (0.16f32, 0.11f32);
+                    let quad = Path::poly(
+                        &[
+                            wall_win(tl, tr, bl, br, u0, v0),
+                            wall_win(tl, tr, bl, br, u0 + du, v0),
+                            wall_win(tl, tr, bl, br, u0 + du, v0 + dv),
+                            wall_win(tl, tr, bl, br, u0, v0 + dv),
+                        ],
+                        true,
+                    );
+                    let lit = if env.night {
+                        Rgb::hex("#f2c87a")
+                    } else {
+                        Rgb::hex("#cfd6e0")
+                    };
+                    scene.add(
+                        "scene/wall",
+                        "wall.window",
+                        quad,
+                        -89,
+                        Paint::flat(lit).alpha(if env.night { 0.80 } else { 0.35 }),
+                    );
+                }
+            }
+        }
+    }
+
     // Shop fronts on the near walls: vertical strips of colour that the wet road
     // will reflect.
     let mut lights: Vec<(Pt, Rgb)> = Vec::new();
@@ -270,20 +329,25 @@ fn street(scene: &mut Scene, env: &Env) -> Vec<(String, String)> {
         );
     }
 
-    // Lane markings, spaced by the same perspective as the road.
+    // Lane markings, spaced by the same perspective as the road. Two lanes
+    // offset from centre, converging on the vanishing point — a single centre
+    // dash rendered as grey squares behind the figure's legs.
     for i in 0..6 {
         let t = i as f32 / 6.0;
         let y0 = horizon + (h - horizon) * t * t;
         let y1 = y0 + (h - horizon) * (0.035 + t * 0.05);
         let half = w * (0.004 + t * 0.012);
-        let mark = Path::rect(vp.x - half, y0, half * 2.0, (y1 - y0).max(2.0));
-        scene.add(
-            "scene/road",
-            "road.mark",
-            mark,
-            -78,
-            Paint::flat(Rgb::hex("#c9c2a8")).alpha(0.55),
-        );
+        let lane_off = w * (0.025 + t * 0.135);
+        for side in [-1.0f32, 1.0] {
+            let mark = Path::rect(vp.x + side * lane_off - half, y0, half * 2.0, (y1 - y0).max(2.0));
+            scene.add(
+                "scene/road",
+                "road.mark",
+                mark,
+                -78,
+                Paint::flat(Rgb::hex("#c9c2a8")).alpha(0.55),
+            );
+        }
     }
 
     // Street lamps. Each one publishes its position as a light for the shading
@@ -300,9 +364,11 @@ fn street(scene: &mut Scene, env: &Env) -> Vec<(String, String)> {
             Paint::flat(Rgb::hex("#0c0d12")),
         );
         // A lamp is a point of light, not a disc: stacked shells with falling
-        // opacity. One flat circle read as a paper cut-out.
+        // opacity. One flat circle read as a paper cut-out. Radii are kept
+        // small (0.055*h outer shell) — at 0.13*h the glow discs dominated
+        // the frame edges in every street render.
         for (k, a) in [(1.0f32, 0.10f32), (0.58, 0.16), (0.26, 0.42)] {
-            let glow = Path::ellipse(top, h * 0.13 * k, h * 0.13 * k);
+            let glow = Path::ellipse(top, h * 0.055 * k, h * 0.055 * k);
             scene.add(
                 "scene/lamp",
                 "lamp.glow",

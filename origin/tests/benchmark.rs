@@ -27,7 +27,7 @@ fn cases() -> Vec<Case> {
             name: "girl",
             prompt: "a brown-skinned anime girl, long hair in a high ponytail, large red bow, loose white shirt, a rainy city street at night",
             must: &["entity/char-1", "anatomy/char-1/limbs", "hair/char-1/mass", "hair/char-1/ponytail", "accessory/char-1/bow"],
-            roles: &["figure.head", "figure.torso", "garment.shirt", "hair.ponytail.a", "bow.lobe"],
+            roles: &["figure.head", "figure.torso", "garment.shell", "hair.ponytail.a", "bow.lobe"],
         },
         Case {
             name: "girl_loose",
@@ -39,7 +39,7 @@ fn cases() -> Vec<Case> {
             name: "girl_shirt",
             prompt: "a girl in a loose white shirt on a city street",
             must: &["garment/char-1/covers", "garment/char-1/off-head"],
-            roles: &["garment.shirt", "garment.sleeve"],
+            roles: &["garment.shell", "garment.sleeve"],
         },
         Case {
             name: "street_night",
@@ -76,6 +76,30 @@ fn cases() -> Vec<Case> {
             prompt: "a tall glass tower at night",
             must: &[],
             roles: &["prop.mass", "prop.window"],
+        },
+        Case {
+            name: "tiger",
+            prompt: "a large tiger standing in a field at dusk",
+            must: &[],
+            roles: &["creature.body", "creature.head", "creature.leg", "creature.marking", "creature.tail"],
+        },
+        Case {
+            name: "robe_girl",
+            prompt: "a girl in a black robe with long hair in a ponytail",
+            must: &["garment/char-1/covers"],
+            roles: &["garment.shell", "garment.sash", "hair.ponytail.a"],
+        },
+        Case {
+            name: "umbrella_girl",
+            prompt: "a girl with a translucent umbrella in the rain",
+            must: &[],
+            roles: &["umbrella.canopy", "umbrella.rib", "figure.head"],
+        },
+        Case {
+            name: "hanami_tiger_girl",
+            prompt: "a turquoise-haired character wearing a black ceremonial robe, standing beside a large blue tiger",
+            must: &["entity/char-1", "entity/char-2"],
+            roles: &["figure.head", "garment.shell", "creature.body", "creature.marking"],
         },
         Case {
             name: "unknown",

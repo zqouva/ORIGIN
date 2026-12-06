@@ -90,7 +90,7 @@ fn a_semantic_difference_changes_the_construction_not_just_the_colour() {
 #[test]
 fn a_garment_is_a_contour_over_the_body_not_a_coloured_torso() {
     let p = paint("a girl in a loose white shirt");
-    let shirt = p.scene.role_bounds("garment.shirt").expect("a garment");
+    let shirt = p.scene.role_bounds("garment.shell").expect("a garment");
     let torso = p.scene.role_bounds("figure.torso").expect("a torso");
     assert!(shirt.w() > torso.w() * 1.02, "the shirt hangs outside the body");
     assert!(shirt.h() > torso.h() * 0.5);
@@ -211,4 +211,36 @@ fn ports_are_published_in_pixel_space_and_move_with_the_figure() {
     assert!(b.at.x > a.at.x && b.at.y > a.at.y);
     assert!((b.scale / a.scale - 2.0).abs() < 0.1, "port scale tracks the cell");
     assert!(matches!(a.at, Pt { .. }));
+}
+
+#[test]
+fn a_creature_is_not_built_as_a_biped() {
+    let p = paint("a large tiger standing in a field at dusk");
+    assert_eq!(p.scene.role_count("creature.leg"), 4);
+    assert_eq!(p.scene.role_count("figure.arm.upper"), 0);
+    assert_eq!(p.scene.role_count("figure.head"), 0);
+    // And the evaluator checks it as a quadruped, not as a failed human.
+    assert!(p.evaluation.requirements.iter().any(|r| r.id.contains("head-forward") && r.satisfied),
+        "unmet: {:?}", p.evaluation.failures);
+    assert!(p.evaluation.requirements.iter().any(|r| r.id.contains("markings") && r.satisfied),
+        "unmet: {:?}", p.evaluation.failures);
+}
+
+#[test]
+fn a_translucent_umbrella_measures_translucent() {
+    let p = paint("a girl with a translucent umbrella in the rain");
+    assert!(p.scene.role_count("umbrella.canopy") >= 1);
+    assert!(p.evaluation.requirements.iter().any(|r| r.id.contains("umbrella") && r.satisfied),
+        "unmet: {:?}", p.evaluation.failures);
+}
+
+#[test]
+fn robe_and_shirt_differ_in_structure_not_only_colour() {
+    let shirt = paint("a girl in a loose white shirt");
+    let robe = paint("a girl in a black robe");
+    let s = shirt.scene.role_bounds("garment.shell").unwrap();
+    let r = robe.scene.role_bounds("garment.shell").unwrap();
+    assert!(r.y1 > s.y1 + 10.0, "robe hem {r:?} vs shirt hem {s:?}");
+    assert_eq!(robe.scene.role_count("garment.sash"), 1);
+    assert_eq!(shirt.scene.role_count("garment.sash"), 0);
 }

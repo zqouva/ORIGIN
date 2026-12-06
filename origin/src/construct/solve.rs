@@ -12,6 +12,7 @@ use std::time::Instant;
 use crate::prompt::{AttrKey, Category, SemanticIntent, Subject};
 use crate::visual_graph::VisualGraph;
 
+use super::creature;
 use super::curve::Pt;
 use super::environment::{self, Env};
 use super::evaluate::{evaluate, Evaluation};
@@ -85,12 +86,13 @@ pub fn draw(
 
 fn compose(
     intent: &SemanticIntent,
-    _graph: &VisualGraph,
+    graph: &VisualGraph,
     c: &Controls,
     w: usize,
     h: usize,
 ) -> Draft {
     let mut scene = Scene::new(w, h);
+    let _layout = super::igr::solve_layout(graph, 8);
     let env = Env::from_intent(intent);
     let mut parts = environment::build(&mut scene, &env);
     let mut notes: Vec<String> = Vec::new();
@@ -112,28 +114,66 @@ fn compose(
             .min(room)
             * c.size
             * if count > 1.0 { 0.84 } else { 1.0 };
-        let unit = (target / figure::units_tall()).max(4.0);
-        let crown = feet - unit * figure::units_tall();
         let spread = w as f32 * 0.26;
-        let cx = if count <= 1.0 {
+        let cx = if let Some(r) = layout.regions.get(&subject.id) {
+            (r.x + r.w * 0.5) * w as f32
+        } else if count <= 1.0 {
             w as f32 * 0.46
         } else {
             w as f32 * 0.5 + (i as f32 - (count - 1.0) * 0.5) * spread
         };
-        let trace = figure::build(
-            &mut scene,
-            FigureSpec {
-                id: &subject.id,
-                subject,
-                cell: Cell::new(Pt::new(cx, crown), unit),
-                controls: c,
-            },
-        );
+        // Body plan by category: characters go to the biped figure, creatures
+        // to the quadruped abstraction. (Previously both went to the biped,
+        // so a cat was drawn as a standing humanoid — audit D1.)
+        let (unit, shadow_rx) = if subject.category == Category::Creature {
+            let size_mul = subject
+                .attr(AttrKey::Size)
+                .map(|a| match a.value.as_str() {
+                    "huge" | "large" => 1.35,
+                    "small" | "tiny" => 0.70,
+                    _ => 1.0,
+                })
+                .unwrap_or(1.0);
+            let by_width = w as f32 * 0.34 / creature::units_wide();
+            let by_height = target * 0.52 / creature::units_tall();
+            let unit = by_width
+                .max(by_height)
+                .mul_add(size_mul, 0.0)
+                .min(w as f32 * 0.62 / creature::units_wide())
+                .max(4.0);
+            let origin = Pt::new(cx - unit * 1.95, feet - unit * creature::units_tall());
+            let cparts = creature::build(
+                &mut scene,
+                creature::CreatureSpec {
+                    id: &subject.id,
+                    subject,
+                    cell: Cell::new(origin, unit),
+                },
+            );
+            parts.extend(cparts);
+            notes.push(format!("{}: quadruped abstraction", subject.id));
+            (unit, unit * 1.75)
+        } else {
+            let unit = (target / figure::units_tall()).max(4.0);
+            let crown = feet - unit * figure::units_tall();
+            let trace = figure::build(
+                &mut scene,
+                FigureSpec {
+                    id: &subject.id,
+                    subject,
+                    cell: Cell::new(Pt::new(cx, crown), unit),
+                    controls: c,
+                },
+            );
+            parts.extend(trace.parts);
+            notes.extend(trace.notes);
+            (unit, unit * 0.62)
+        };
         // A contact shadow on the ground plane: without one the figure reads as
         // a cut-out pasted over the street rather than standing on it.
         let shadow = Path::ellipse(
             Pt::new(cx, feet - unit * 0.05),
-            unit * 0.62,
+            shadow_rx,
             unit * 0.13,
         );
         scene.add(
@@ -143,8 +183,6 @@ fn compose(
             -70,
             Paint::flat(Rgb::hex("#05060a")).alpha(0.45),
         );
-        parts.extend(trace.parts);
-        notes.extend(trace.notes);
     }
 
     // Props rest on the highest piece of furniture in the frame, if there is one:
