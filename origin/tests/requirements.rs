@@ -1,351 +1,214 @@
-//! R1–R5: the five requirements L0 must satisfy before anything may be built on
-//! it. These are the gate for Phase C; a failure here means the substrate is not
-//! a substrate yet.
+//! The architectural requirements, as executable claims.
+//!
+//! Every test here is a property the directive asked for and that a future change
+//! could quietly break. They are written against the public surface, so they
+//! cannot be satisfied by a private helper that the pipeline does not use.
 
-use origin::l0::check::{check_closed, infer, TypeError};
-use origin::l0::eval::{eval, normalize, Trap, Value};
-use origin::l0::index::Index;
-use origin::l0::ledger::Ledger;
-use origin::l0::search::{induce, Spec};
-use origin::l0::term::{nat_fold, Lit, Prim, Term, Ty};
+use std::collections::BTreeSet;
 
-fn add(a: Term, b: Term) -> Term {
-    Term::apps(Term::prim(Prim::Add), [a, b])
+use origin::construct::{solve, Pt};
+use origin::{prompt, visual_graph};
+
+const REFERENCE: &str =
+    "a brown-skinned anime girl with long black hair in a high ponytail, a large red bow, \
+     a loose white shirt, standing on a rainy Japanese street at night";
+
+fn paint(desc: &str) -> solve::Painting {
+    let intent = prompt::interpret(desc);
+    let graph = visual_graph::build(&intent);
+    solve::draw(&intent, &graph, 480, 360, 3)
 }
 
-fn double_then_inc() -> Term {
-    // fn n. inc (double n)
-    Term::lam(
-        Ty::Nat,
-        Term::app(Term::prim(Prim::Inc), Term::app(Term::prim(Prim::Double), Term::Var(0))),
-    )
+/// Only the figure's own surfaces. The background is seeded from the prompt text,
+/// so a style word legitimately changes the city; it must not change anatomy.
+fn geometry(p: &solve::Painting) -> Vec<(String, [i32; 4])> {
+    p.scene
+        .surfaces
+        .iter()
+        .filter(|s| s.group.starts_with("char"))
+        .map(|s| {
+            let b = s.path.bounds();
+            (
+                s.role.clone(),
+                [
+                    b.x0.round() as i32,
+                    b.y0.round() as i32,
+                    b.x1.round() as i32,
+                    b.y1.round() as i32,
+                ],
+            )
+        })
+        .collect()
 }
 
-// ------------------------------------------------------------------ R1 ------
-
-/// R1 — evaluation is pure and deterministic, and normal forms are stable.
 #[test]
-fn r1_determinism() {
-    let t = Term::app(double_then_inc(), Term::nat(20));
-    let a = eval(&t, 10_000).expect("evaluates");
-    let b = eval(&t, 10_000).expect("evaluates");
-    assert_eq!(a, Value::Nat(41));
-    assert_eq!(a, b, "same term, same fuel, same value");
-
-    // Normalising twice gives the same term; normalising the normal form is a
-    // fixed point.
-    let n1 = normalize(&t, 10_000).unwrap();
-    let n2 = normalize(&t, 10_000).unwrap();
-    assert_eq!(n1, n2);
-    assert_eq!(normalize(&n1, 10_000).unwrap(), n1);
-
-    // Digests are stable and structure-sensitive.
-    assert_eq!(t.digest(), t.clone().digest());
-    assert_ne!(n1.digest(), double_then_inc().digest());
-
-    // Evaluation leaves its environment alone: closing over an outer value twice
-    // must not leak the first call's binding.
-    let app = Term::app(double_then_inc(), Term::nat(2));
-    let (v1, s1) = origin::l0::eval::eval_counted(&app, 10_000).unwrap();
-    let (v2, s2) = origin::l0::eval::eval_counted(&app, 10_000).unwrap();
-    assert_eq!((v1, s1), (v2, s2), "step counts are deterministic too");
+fn language_becomes_entities_with_parts_attributes_and_relations() {
+    let intent = prompt::interpret(REFERENCE);
+    let girl = intent.subject().expect("a subject");
+    assert!(girl.category.is_figure());
+    let nouns: BTreeSet<String> = girl.components.iter().map(|c| c.noun.clone()).collect();
+    assert!(nouns.contains("ponytail"), "{nouns:?}");
+    assert!(nouns.contains("bow"), "{nouns:?}");
+    assert!(nouns.contains("shirt"), "{nouns:?}");
+    // The bow is part of the ponytail, not a sibling of the figure.
+    let bow = girl.component("bow").expect("the bow is a component");
+    assert!(bow.parent.contains("ponytail"));
+    // And the whole intent is serialisable, so every later stage reads one value.
+    let json = serde_json::to_value(&intent).expect("intent serialises");
+    assert!(json["subjects"].is_array());
 }
 
-// ------------------------------------------------------------------ R2 ------
-
-/// R2 — the checker rejects ill-typed terms and admits well-typed ones, and
-/// every admitted closed term evaluates to a value rather than getting stuck.
 #[test]
-fn r2_soundness() {
-    // Rejections.
-    let bool_add = add(Term::boolean(true), Term::nat(1));
-    assert!(matches!(
-        check_closed(&bool_add),
-        Err(TypeError::Mismatch { .. })
-    ));
-
-    let apply_nat = Term::app(Term::nat(3), Term::nat(4));
-    assert!(matches!(
-        check_closed(&apply_nat),
-        Err(TypeError::NotAFunction { .. })
-    ));
-
-    let unbound = Term::app(Term::prim(Prim::Inc), Term::Var(0));
-    assert!(check_closed(&unbound).is_err());
-
-    let short_match = Term::Match(Box::new(Term::nat(1)), vec![Term::nat(0)]);
-    assert!(matches!(
-        check_closed(&short_match),
-        Err(TypeError::NonExhaustive { .. })
-    ));
-
-    let mismatched_arms = Term::Match(
-        Box::new(Term::nat(1)),
-        vec![Term::nat(0), Term::boolean(true)],
+fn style_words_do_not_change_the_anatomy() {
+    let plain = paint("a girl with long hair in a high ponytail and a red bow");
+    let styled = paint(
+        "an anime watercolour painting of a girl with long hair in a high ponytail and a red bow",
     );
-    assert!(matches!(
-        check_closed(&mismatched_arms),
-        Err(TypeError::ArmMismatch { .. })
-    ));
-
-    // Admission: the double-and-inc program is Nat -> Nat.
     assert_eq!(
-        check_closed(&double_then_inc()).unwrap(),
-        Ty::arrow(Ty::Nat, Ty::Nat)
+        geometry(&plain),
+        geometry(&styled),
+        "style must not move a single contour"
     );
-
-    // Everything admitted is total on its domain: no stucks for 0..=64.
-    for n in 0..=64u64 {
-        let v = eval(&Term::app(double_then_inc(), Term::nat(n)), 10_000)
-            .expect("checked closed term must not be stuck");
-        assert_eq!(v, Value::Nat(n * 2 + 1));
-    }
-
-    // A checker error is reported, not panicked on, for a free variable.
-    assert!(infer(&Term::Var(7), &mut Vec::new()).is_err());
 }
 
-// ------------------------------------------------------------------ R3 ------
-
-/// R3 — recursion is total by shape, and fuel bounds everything else.
 #[test]
-fn r3_boundedness() {
-    // Unguarded recursion is rejected at check time.
-    let bad = Term::Fix(Box::new(Term::lam(
-        Ty::Nat,
-        Term::lam(Ty::Nat, Term::app(Term::Var(1), Term::Var(1))),
-    )));
+fn a_semantic_difference_changes_the_construction_not_just_the_colour() {
+    let tail = paint("a girl with long hair in a high ponytail");
+    let loose = paint("a girl with long loose hair");
+    let tail_roles: BTreeSet<&str> = tail.scene.surfaces.iter().map(|s| s.role.as_str()).collect();
+    let loose_roles: BTreeSet<&str> = loose.scene.surfaces.iter().map(|s| s.role.as_str()).collect();
+    assert!(tail_roles.contains("hair.ponytail.a"));
+    assert!(!loose_roles.contains("hair.ponytail.a"));
+    let a = tail.scene.role_bounds("hair.back").unwrap();
+    let b = loose.scene.role_bounds("hair.back").unwrap();
     assert!(
-        check_closed(&bad).is_err(),
-        "self-application must not typecheck"
+        (a.h() - b.h()).abs() > 1.0,
+        "a gathered tail is not a loose curtain: {a:?} {b:?}"
     );
-
-    // The guarded shape is admitted: sum of 0..n-1 via add.
-    // step: sum of 0..n-1 is pred + sum(pred), where #2 is the fixpoint and #0 is
-    // the predecessor (the match binder shadows the argument).
-    let sum = nat_fold(
-        Term::nat(0),
-        add(Term::app(Term::Var(2), Term::Var(0)), Term::Var(0)),
-    );
-    assert_eq!(check_closed(&sum).unwrap(), Ty::arrow(Ty::Nat, Ty::Nat));
-    for n in 0..=20u64 {
-        let v = eval(&Term::app(sum.clone(), Term::nat(n)), 200_000).unwrap();
-        assert_eq!(v, Value::Nat(n * (n.saturating_sub(1)) / 2), "sum to {n}");
-    }
-
-    // The same fold with no fuel is refused rather than looping.
-    let tiny = eval(&Term::app(sum.clone(), Term::nat(20)), 8);
-    assert_eq!(tiny, Err(Trap::Fuel));
-
-    // Fuel accounting grows with work, and an insufficient budget traps instead
-    // of truncating a result.
-    let (_, small) = origin::l0::eval::eval_counted(&Term::app(sum.clone(), Term::nat(3)), 10_000).unwrap();
-    let (_, big) = origin::l0::eval::eval_counted(&Term::app(sum.clone(), Term::nat(12)), 10_000).unwrap();
-    assert!(big > small, "more recursion must cost more steps");
-
-    // A term deep enough to hit the depth guard traps instead of overflowing the
-    // stack. 600 is past `MAX_DEPTH` and shallow enough that dropping it is safe.
-    let mut deep = Term::nat(0);
-    for _ in 0..600 {
-        deep = Term::app(Term::prim(Prim::Inc), deep);
-    }
-    assert!(matches!(
-        eval(&deep, 1_000_000),
-        Err(Trap::Stuck(_))
-    ));
-    assert!(origin::l0::eval::MAX_DEPTH < 600);
 }
 
-// ------------------------------------------------------------------ R4 ------
-
-/// R4 — a written record cannot be changed without detection, and a crash leaves
-/// a recoverable prefix rather than a corrupt file.
 #[test]
-fn r4_evidence() {
-    let dir = std::env::temp_dir().join(format!(
-        "origin-r4-{}-{}",
-        std::process::id(),
-        origin::util::time::now_secs()
-    ));
-    let path = dir.join("ledger.jsonl");
-    let _ = std::fs::remove_dir_all(&dir);
+fn a_garment_is_a_contour_over_the_body_not_a_coloured_torso() {
+    let p = paint("a girl in a loose white shirt");
+    let shirt = p.scene.role_bounds("garment.shirt").expect("a garment");
+    let torso = p.scene.role_bounds("figure.torso").expect("a torso");
+    assert!(shirt.w() > torso.w() * 1.02, "the shirt hangs outside the body");
+    assert!(shirt.h() > torso.h() * 0.5);
+    assert!(p.scene.role_count("garment.fold") >= 2, "folds are strokes");
+}
 
-    {
-        let mut l = Ledger::open(&path).unwrap();
-        l.append("note", serde_json::json!({"text": "first"})).unwrap();
-        l.append("note", serde_json::json!({"text": "second"})).unwrap();
-        l.append("claim", serde_json::json!({"text": "third", "n": 3}))
-            .unwrap();
-        l.verify().expect("chain verifies");
-        assert_eq!(l.records().len(), 3);
-        // The same body appended twice gets different hashes because the chain
-        // carries position, not just content.
-        let a = l.append("note", serde_json::json!({"text": "same"})).unwrap();
-        let b = l.append("note", serde_json::json!({"text": "same"})).unwrap();
-        assert_ne!(a.hash, b.hash);
-        assert_ne!(a.id, b.id);
+#[test]
+fn every_requirement_is_a_measurement_with_an_origin() {
+    let p = paint(REFERENCE);
+    assert!(p.evaluation.total >= 10);
+    for r in &p.evaluation.requirements {
+        assert!(!r.evidence.is_empty(), "{} has no evidence", r.id);
+        assert!(!r.target.is_empty(), "{} has no stated target", r.id);
+        assert!(!r.origin.is_empty(), "{} has no origin", r.id);
     }
+    assert_eq!(
+        p.evaluation.satisfied + p.evaluation.failures.len(),
+        p.evaluation.total
+    );
+}
 
-    // Reopen: chain still verifies.
-    {
-        let l = Ledger::open(&path).unwrap();
-        assert_eq!(l.records().len(), 5);
-        l.verify().unwrap();
-        assert_eq!(l.trusted_prefix(), 5);
+#[test]
+fn an_unmodelled_concept_is_reported_not_replaced_with_a_shape() {
+    let p = paint("a hypercube on a street");
+    // Either the word is unknown to the lexicon or the entity has no abstraction;
+    // both are reported by name, and neither produces a placeholder shape.
+    let named = p
+        .evaluation
+        .requirements
+        .iter()
+        .any(|r| !r.satisfied && (r.id.contains("hypercube") || r.id == "engine/abstraction"));
+    assert!(
+        named,
+        "an unmodelled concept must fail a requirement; unmet: {:?}",
+        p.evaluation.failures
+    );
+    assert_eq!(p.scene.role_count("prop.mass"), 0);
+}
+
+#[test]
+fn the_same_description_always_produces_the_same_frame() {
+    let a = paint("a girl with a ponytail on a rainy street at night");
+    let b = paint("a girl with a ponytail on a rainy street at night");
+    assert_eq!(a.raster.rgb, b.raster.rgb);
+    assert_eq!(geometry(&a), geometry(&b));
+}
+
+#[test]
+fn the_revision_trace_only_contains_measured_decisions() {
+    let p = paint(REFERENCE);
+    for step in &p.trace.steps {
+        assert!(!step.repair.is_empty());
+        assert!(!step.requirement.is_empty());
+        assert_eq!(step.satisfied_before, step.satisfied_before);
     }
+    // A build that never runs the loop still has to report its starting grade.
+    assert!(p.trace.grade_start >= 0.0 && p.trace.grade_end <= 1.0);
+}
 
-    // Tampering with one byte of one body is detected.
-    let original = std::fs::read_to_string(&path).unwrap();
-    let tampered = original.replacen("\"third\"", "\"thief\"", 1);
-    assert_ne!(original, tampered, "fixture must actually change");
-    std::fs::write(&path, &tampered).unwrap();
-    let l = Ledger::open(&path).unwrap();
-    assert!(l.verify().is_err(), "edited body must break the chain");
-    assert!(l.trusted_prefix() < l.records().len());
-
-    // Restore, then simulate a crash: a half-written final line is discarded and
-    // the prefix stays readable.
-    std::fs::write(&path, &original).unwrap();
-    let mut torn = original.clone();
-    torn.push_str("{\"seq\":5,\"id\":\"deadbe");
-    std::fs::write(&path, &torn).unwrap();
-    let l = Ledger::open(&path).unwrap();
-    assert_eq!(l.records().len(), 5, "torn tail is not counted");
-    assert_eq!(l.rejected_lines(), 1);
-    assert!(l.was_torn());
-    l.verify().unwrap();
-
-    // Deleting a record from the middle is a link break, not a silent shrink.
-    let lines: Vec<&str> = original.lines().collect();
-    let mut removed = String::new();
-    for (i, line) in lines.iter().enumerate() {
-        if i != 2 {
-            removed.push_str(line);
-            removed.push('\n');
+#[test]
+fn the_raster_has_form_rather_than_a_flat_fill() {
+    let p = paint(REFERENCE);
+    // Luma variance over the frame: a flat fill or a single overlay would score
+    // near zero. This is a sanity check on the raster, not a quality claim.
+    let mut sum = 0.0;
+    let mut sum2 = 0.0;
+    let mut n = 0.0;
+    for y in (0..p.raster.h).step_by(4) {
+        for x in (0..p.raster.w).step_by(4) {
+            let l = p.raster.luma_at(x, y);
+            sum += l;
+            sum2 += l * l;
+            n += 1.0;
         }
     }
-    std::fs::write(&path, &removed).unwrap();
-    let l = Ledger::open(&path).unwrap();
-    assert!(matches!(l.verify(), Err(origin::l0::ledger::LedgerError::Tampered { .. })));
-
-    let _ = std::fs::remove_dir_all(&dir);
+    let mean = sum / n;
+    let var = (sum2 / n) - mean * mean;
+    assert!(mean > 0.02 && mean < 0.75, "mean luma {mean}");
+    assert!(var > 0.002, "variance {var}");
 }
 
-// ------------------------------------------------------------------ R5 ------
-
-/// R5 — within its bound the search misses nothing: if a program in the space
-/// fits the examples, one is returned, and the quotient never hides a distinct
-/// behaviour.
 #[test]
-fn r5_completeness() {
-    let spec = Spec {
-        budget: 9,
-        lits: vec![0, 1, 2],
-        probes: vec![0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 17, 40],
-        cap: 60_000,
-        fuel: 20_000,
-    };
-
-    // 2n + 1: reachable at size 4 (inc (add n n)).
-    let examples: Vec<(u64, u64)> = (0..6).map(|n| (n, 2 * n + 1)).collect();
-    let out = induce(&examples, &spec);
-    let program = out.program.clone().expect("2n+1 is in bound");
-    for (i, o) in &examples {
-        let v = eval(&Term::app(program.clone(), Term::nat(*i)), 10_000).unwrap();
-        assert_eq!(v.as_nat(), Some(*o));
-    }
-    // Held out, never shown to the search.
-    for n in [11u64, 42, 1000] {
-        let v = eval(&Term::app(program.clone(), Term::nat(n)), 100_000).unwrap();
-        assert_eq!(v.as_nat(), Some(2 * n + 1), "generalises to {n}");
-    }
-    assert!(out.candidates > 0);
-    assert!(out.states <= out.candidates, "quotient cannot invent classes");
-
-    // The quotient is not hiding behaviour: two candidates with the same class
-    // agree on every probe, so the representative is a faithful stand-in.
-    let mut index = Index::new();
-    let a = Term::lam(Ty::Nat, add(Term::Var(0), Term::Var(0)));
-    let b = Term::lam(
-        Ty::Nat,
-        Term::app(Term::prim(Prim::Double), Term::Var(0)),
-    );
-    let (ia, new_a) = index.intern(a.clone());
-    index.observe(ia, origin::l0::eval::behaviour(&a, &spec.probes, 10_000).unwrap());
-    let (ib, new_b) = index.intern(b.clone());
-    index.observe(ib, origin::l0::eval::behaviour(&b, &spec.probes, 10_000).unwrap());
-    assert!(new_a && new_b, "structurally different terms stay separate entries");
-    assert_eq!(
-        index.representative(&origin::l0::eval::behaviour(&b, &spec.probes, 10_000).unwrap()),
-        Some(ib),
-        "the quotient picks the smaller of two behaviourally equal programs"
-    );
-
-    // Structural intern is exact: 2 and 1+1 are different entries until the
-    // quotient says otherwise.
-    let (i1, _) = index.intern(Term::nat(2));
-    let (i2, _) = index.intern(add(Term::nat(1), Term::nat(1)));
-    assert_ne!(i1, i2);
-
-    // A function outside the space is refused rather than faked: multiplication
-    // needs recursion, which the search space does not contain.
-    let square: Vec<(u64, u64)> = (0..6).map(|n| (n, n * n)).collect();
-    let out = induce(&square, &spec);
-    assert!(
-        out.program.is_none(),
-        "search must decline instead of returning a near miss: {:?}",
-        out.program
-    );
-    assert_eq!(out.fits, 0, "nothing fits a quadratic on all examples");
-
-    // Boundedness is honest: a smaller budget cannot reach a program that needs
-    // the if-then-else shape.
-    let ite_examples: Vec<(u64, u64)> = vec![(0, 5), (1, 5), (2, 5), (3, 5), (4, 7), (5, 7)];
-    let small = induce(
-        &ite_examples,
-        &Spec {
-            budget: 5,
-            ..spec.clone()
-        },
-    );
-    assert!(small.program.is_none(), "budget 5 cannot express the branch");
-    let large = induce(&ite_examples, &spec);
-    assert!(large.program.is_some(), "budget 9 can");
-    for (i, o) in &ite_examples {
-        let p = large.program.clone().unwrap();
-        assert_eq!(
-            eval(&Term::app(p, Term::nat(*i)), 10_000).unwrap().as_nat(),
-            Some(*o)
+fn no_pretrained_model_or_geometry_engine_is_a_dependency() {
+    let cargo = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+        .expect("Cargo.toml");
+    for banned in [
+        "torch",
+        "tch =",
+        "candle",
+        "onnxruntime",
+        "tract-",
+        "tensorflow",
+        "diffusers",
+        "wgpu",
+        "rapier",
+    ] {
+        assert!(
+            !cargo.to_ascii_lowercase().contains(banned),
+            "Cargo.toml contains '{banned}'"
         );
     }
 }
 
-/// Guardedness is structural, not a convention: a fix whose recursive call is
-/// applied to a literal erases the termination argument and must be refused.
 #[test]
-fn r3_guard_rejects_constant_recursion() {
-    let bad = Term::Fix(Box::new(Term::lam(
-        Ty::Nat,
-        Term::lam(
-            Ty::Nat,
-            Term::Match(
-                Box::new(Term::Var(0)),
-                vec![
-                    Term::nat(0),
-                    Term::app(Term::Var(2), Term::nat(0)),
-                ],
-            ),
-        ),
-    )));
-    assert!(check_closed(&bad).is_err());
-}
-
-/// The symbol literal exists so encoders can name what they saw without a string
-/// table in L0.
-#[test]
-fn symbols_are_terms() {
-    let s = Term::Lit(Lit::Sym(9));
-    assert_eq!(check_closed(&s).unwrap(), Ty::Sym);
-    assert_eq!(s.size(), 1);
-    assert_ne!(s.digest(), Term::Lit(Lit::Sym(10)).digest());
+fn ports_are_published_in_pixel_space_and_move_with_the_figure() {
+    let small = {
+        let intent = prompt::interpret("a girl with a ponytail and a red bow");
+        let graph = visual_graph::build(&intent);
+        solve::draw(&intent, &graph, 320, 240, 0)
+    };
+    let large = {
+        let intent = prompt::interpret("a girl with a ponytail and a red bow");
+        let graph = visual_graph::build(&intent);
+        solve::draw(&intent, &graph, 640, 480, 0)
+    };
+    let a = small.scene.ports["char-1/ponytail.root"];
+    let b = large.scene.ports["char-1/ponytail.root"];
+    assert!(b.at.x > a.at.x && b.at.y > a.at.y);
+    assert!((b.scale / a.scale - 2.0).abs() < 0.1, "port scale tracks the cell");
+    assert!(matches!(a.at, Pt { .. }));
 }

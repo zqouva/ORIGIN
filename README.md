@@ -1,170 +1,192 @@
 # ORIGIN
 
-A native, non-neural image generator, built in the open from its own stages.
+ORIGIN takes a description and constructs an image in two-dimensional image space.
+No neural weights, no diffusion, no GAN, no 3-D scene, no external image API, no
+finished-image library, and no per-noun template.
 
-No pretrained weights. No diffusion, no DiT, no neural inference, no gradient
-training. No 3-D scene and no camera. An image is **constructed** in image space
-from a semantic reading of the prompt: a structure is built first, appearance is
-painted onto it, and a revision loop tries to repair what its evaluators can
-name.
-
-The interface in `web/` is unchanged.
-
-## The pipeline
+A prompt does not select a drawing. It becomes a semantic graph, the graph is
+*solved* into surfaces through reusable construction abstractions, the surfaces are
+rasterised, the raster is evaluated against the description, and failing
+requirements are repaired by changing the construction.
 
 ```
-description
-  → SemanticIntent        prompt/        words → subjects, properties, relations
-  → VisualGraph           visual_graph/  entities, links, checkable constraints
-  → CompositionPlan       composition/   regions, z-order, focal order, trace
-  → Structure             synthesis/structure/   swept-spine parts in a tree
-  → Painted               synthesis/appearance/  shading, line, texture
-  → Refined               synthesis/refinement/  seven evaluators, revision, history
-  → PNG                   image/         encode
+prompt ─▶ visual graph ─▶ solve ─▶ Scene ─▶ render ─▶ Raster
+                             │                             │
+                             │                             ▼
+                             │                        evaluate ─▶ requirements
+                             └──── revise (controls) ◀────────────┘
 ```
 
-`synthesis/pipeline.rs` is the only module that decides that order. Everything
-else is called by it and returns a value.
+## What exists, and what each part actually does
 
-| stage | type | module | evidence |
+| module | input | output | mechanism |
 |---|---|---|---|
-| prompt | `prompt::SemanticIntent` | `src/prompt/` | 30 unit tests, `unplaced` words reported |
-| visual graph | `visual_graph::VisualGraph` | `src/visual_graph/` | validator rejects cycles, dangling constraints |
-| composition | `composition::CompositionPlan` | `src/composition/` | 13 tests, seeded coordinate ascent with a step trace |
-| structure | `synthesis::structure::Structure` | `src/synthesis/structure/` | 31 tests; anatomy, branching, massing, vessels |
-| appearance | `synthesis::style::Painted` | `src/synthesis/appearance/` | 38 tests; shading, line, texture |
-| refinement | `synthesis::refinement::RefinementReport` | `src/synthesis/refinement/` | 21 tests; 7 evaluators, accepted-only-on-improvement |
-| geometry | `synthesis::geometry` | `src/synthesis/geometry/` | curves, fields, transforms, intersections, boundaries |
-| knowledge | `knowledge::Store` | `src/knowledge/` | 23 tests; attempts, abstractions, versions, rollback |
-| adapters | `adapters::AdapterReport` | `src/adapters/` | 29 tests; Safetensors/LoRA inspection, never execution |
+| `src/prompt` | prose | `SemanticIntent` (subjects, parts, attributes, relations, framing, style) | clause parsing, a noun/attribute lexicon, ownership resolution |
+| `src/visual_graph` | intent | entities with parent links, depth, ports, checkable constraints | hierarchy build + validation |
+| `src/construct/solve.rs` | graph + frame | `Scene` + `Controls` | picks an abstraction per entity, sizes its cell, places its ports |
+| `src/construct/curve.rs` | landmarks | cubic paths, ribbons, offsets | Catmull-Rom → cubic Bézier, flattening, non-zero fill test |
+| `src/construct/figure.rs` | subject + cell | ~40 surfaces | skeleton solve → torso/limb/head contours, hair, cloth, bow |
+| `src/construct/environment.rs` | scene intent | street, sky, rain, trees, props | perspective construction to a vanishing point, seeded rewriting, revolved profiles |
+| `src/construct/render.rs` | surfaces | `Raster` | supersampled scanline fill, painter's order, per-surface gradients, ink, vignette |
+| `src/construct/evaluate.rs` | scene + raster + intent | `Requirement[]` | geometric predicates and raster measurements with evidence |
+| `src/construct/revise.rs` | requirements | `Trace` | coordinate ascent over geometric controls, strict-improvement acceptance |
 
-## Structure is one representation, not a library of objects
+### Surfaces, not level sets
 
-A part is a **generalised cylinder**: a `Polyline` spine in arc length, a left
-and right half-width at every vertex, two cap roundness values, and optional
-deformations (`bend`, `taper`, `wave`, `bulge`, `flatten`). A part attaches to a
-fraction of its parent's spine with an offset and a turn, so a limb follows the
-parent when the parent bends. The silhouette is a smooth union of those fields
-(`Shape::sdf`), and the line layer strokes their outlines.
+A `Surface` is a closed cubic path with paint. Nothing solid exists underneath it,
+so a silhouette is exactly the curve that was authored. That is the whole reason a
+jawline can be a jawline: a signed-distance field can only express the boundary of
+a union of solids, so a field-first renderer can only ever produce blobs.
 
-Nothing in that representation knows what a "girl" is. What decides anatomy is a
-**morphology grammar** chosen from semantic features — biped, quadruped,
-branching, massing, vessel, scenery, generic — and each grammar is one procedure
-over the same parts.
-
-Structure never reads a palette, a style word, or a colour. The benchmark asserts
-this: restyling a prompt leaves every part id and shape identical (F3).
-
-## Refinement
-
-`refinement::refine` paints the frame, runs seven evaluators (appearance,
-composition, geometric, semantic, silhouette, structural, style), takes the worst
-violation **that names a knob**, applies that knob, rebuilds, repaints, and keeps
-the result only on a strict improvement of the weighted total. Rejected attempts
-stay in the history with the score that rejected them.
-
-A frame is `passed` only when no evaluator reports a hard violation (severity
-≥ 0.8). The benchmark fails the build if `passed` is ever true with a hard
-violation open (F5).
-
-The totals are **ordering signals**: they compare one candidate with another, not
-one image with good art.
-
-## Endpoints
-
-```sh
-POST /api/generate   {"description": "...", "width": 640, "height": 480,
-                      "seed": 1, "rounds": 3, "look": {}}
-   → engine, png (base64), intent, graph, plan, structure, grammars, appearance,
-     refinement (scores, violations, resolved, attempts), knowledge
-
-POST /api/intent     {"prompt": "..."}
-   → the same front half without pixels: graph, validation, plan, structure
-
-GET  /api/knowledge  → attempts, promoted abstractions, versions, verification
-
-POST /api/lora       {"name": "...", "data": "<base64 safetensors>"}
-   → the adapter report: tensors, ranks, LoRA pairs, unrecoverable properties
+```rust
+pub struct Surface {
+    pub group: String,   // the semantic entity it belongs to
+    pub role: String,    // what part of the construction produced it
+    pub path: Path,      // closed cubics, in pixels
+    pub layer: i32,      // painter's order
+    pub paint: Paint,    // fill + gradient/radial field + outline + shadow
+}
 ```
 
-`/api/generate` returns `engine: "origin.synthesis/1"`. Nothing in it runs a
-network.
+### Ports, not rectangles
 
-## The benchmark
+An abstraction publishes named attachment frames. A bow attaches to
+`ponytail.tie`; hair attaches to `crown`; a sleeve rides `shoulder.r`. When the
+head moves, the bow moves, because it was placed relative to a frame that the head
+published — not relative to "a head-sized box".
 
-```sh
-cd origin
-cargo test --test benchmark -- --nocapture
+```rust
+pub struct Port { pub at: Pt, pub dir: f32, pub scale: f32 }
 ```
 
-Ten prompts, 640×480, three refinement rounds, PNGs written to
-`../renders/bench/`. The suite checks F1–F6 and reports F7 (time) and F8
-(coverage). Measured on this machine, debug build:
+### Several representations, chosen by the kind of structure
+
+* **Cubic contours** for silhouettes with high curvature: jaw, hem, hair mass.
+* **Tapered ribbons** along a spine for limbs, locks, folds, rain, branches.
+* **Repetition systems** for windows, skyline blocks, tree branching (a seeded
+  rewriting rule, not a fixed branch list).
+* **Revolved profiles** for vessels: one silhouette mirrored about an axis.
+* **Slabs / masses** for furniture and buildings: a horizontal top plane plus legs.
+
+The figure is a different representation from a tree, which is different from a
+street. Forcing all three through one primitive is what produced the earlier
+result.
+
+## What the previous implementation got wrong
+
+The engine that this replaced (`src/synthesis`, `src/composition`, ~9.8k lines)
+built every part as a generalised cylinder — a spine with a width profile — unioned
+those cylinders into a scalar field, and took the zero level set with marching
+squares. Everything followed from that decision:
+
+1. **Silhouettes were unions of tubes.** A torso was three capsules; a head was an
+   ellipse. No path could express a jaw, a hem, or the negative space under an arm.
+2. **Anatomy was a preset.** A noun table selected `biped`, and `biped` emitted a
+   fixed body plan. Semantics could scale it, never change it.
+3. **Appearance could not fix structure.** Seven evaluators scored the painted
+   frame, but the revision knobs moved widths and angles inside a field that
+   re-unioned to nearly the same shape, so nine of ten benchmark prompts "passed"
+   on the first evaluation and the loop was decoration.
+4. **The frame was a rectangle of entities.** Composition searched placements for
+   boxes, not for a construction whose parts constrain each other.
+5. **Evaluation was not connected to the request.** A coverage score cannot tell
+   whether the requested ponytail exists.
+
+## Evaluation is a list of measurements
+
+Every requirement is derived from the prompt and carries the number that decided
+it, where it came from, and the clause that produced it:
 
 ```
-prompt       parts   score start ->  end  state     time       coverage  grammar
-girl            32    0.677 -> 0.677     pass   4694 ms  0.399  biped(character)+massing(street)
-mug              8    0.754 -> 0.754     pass   1128 ms  0.048  vessel(mug)+massing(table)
-tree            31    0.603 -> 0.603     open   3367 ms  0.604  scenery(field)+branching(tree)
-tower            8    0.658 -> 0.658     pass   1051 ms  0.025  massing(tower)
-cat             10    0.820 -> 0.820     pass   1576 ms  0.047  quadruped(creature)
-house            8    0.658 -> 0.658     pass   1110 ms  0.025  massing(house)
-vase             8    0.754 -> 0.754     pass   1133 ms  0.048  vessel(vase)+massing(table)
-two_figures     34    0.820 -> 0.820     pass   2144 ms  0.079  biped(character)
-field            4    0.679 -> 0.679     pass   3203 ms  0.600  scenery(field)
-portrait        20    0.820 -> 0.820     pass   1513 ms  0.063  biped(character)
+hair/char-1/ponytail    a gathered tail        tail 146 px long, root Some(Pt { x: 224.0, y: 76.3 })
+hair/char-1/tail-distinct  reads clear of the torso   0% of the tail overlaps the torso bbox
+accessory/char-1/bow    a tied bow with two lobes   2 lobes, 11x12 px
+garment/char-1/covers   the garment covers the torso 100% of the torso is inside the garment contour
+lexicon/hypercube       every noun is represented    the lexicon has no binding for this word
 ```
 
-Nine of ten frames pass on the first evaluation, so the revision loop is only
-exercised by the tenth — and there it rejected all three attempts, because the
-knobs its violations name do not move the score it measures. That is a measured
-gap in the loop, not a success; it is item 6 in the report's limitation list.
+A word the lexicon does not know becomes a **failing** requirement that names the
+word. An entity with no abstraction becomes a failing requirement that names the
+entity, and no placeholder shape is drawn. Nothing is silently dropped, and no
+score is invented: `grade` is satisfied requirements over total requirements, and
+that is all it is.
 
-## Knowledge
+## Revision changes geometry
 
-`knowledge::Store` persists attempts (`feature_key`, knobs, scores, verdict,
-duration), promotes a knob set to a version only when the measured total
-improved, and can roll back. Retrieval seeds the first knob set for a similar
-prompt; it never decides the result. Every promoted version carries the evidence
-that promoted it.
+`revise` looks for the first failing requirement that has a repair, applies the
+repair to a geometric control (`ponytail_length`, `looseness`, `arm_lift_r`,
+`bow_scale`, `size`, `lean`, …), rebuilds the frame, re-renders and re-evaluates.
+A change is kept only if the number of satisfied requirements rises, or stays equal
+while the measured error falls. When no repair exists for a failure, the loop stops
+and reports `stuck_on` — a bounded, inspectable failure instead of an unbounded
+search pretending to be optimisation.
 
-## Adapters
+## API
 
-`adapters::inspect` reads a Safetensors file out of the HTTP service: header
-sizes, dtypes, shapes, LoRA `down`/`up` pairs, rank consistency, alpha, training
-metadata, and an architecture fingerprint. It reports what it **cannot** recover
-(the base checkpoint, the optimizer, the caption distribution, the sampling
-schedule). A LoRA is not executed and no response says it was.
+`POST /api/generate` — `{ description, width, height, seed, rounds }` returns the
+PNG (base64), the intent, the graph, the construction (`surfaces`, `roles`,
+`ports`, `controls`), the full `evaluation`, and the revision `trace`.
 
-## Run
+`GET /api/health` — engines, abstractions and the reasoning-substrate manifest.
+`POST /api/intent` — the same construction without recording an attempt.
+`GET /api/knowledge` — recorded attempts, promoted versions, chain verification.
 
-```sh
-cd origin
-cargo test                  # 234 unit + 7 requirement + 3 benchmark tests
-cargo run --release         # http://127.0.0.1:8080
+## Benchmark
+
+Ten descriptions, 640×480, three revision rounds, debug build. The table is what
+`cargo test --test benchmark -- --nocapture` prints.
+
+| case | surfaces | requirements met | ms | unmet |
+|---|---:|---:|---:|---|
+| girl (ponytail, bow, loose shirt, rainy street at night) | 647 | 19/19 | 525 | — |
+| girl_loose | 232 | 9/9 | 454 | — |
+| girl_shirt | 232 | 10/10 | 434 | — |
+| street_night | 634 | 2/2 | 401 | — |
+| street_dry | 238 | 1/1 | 390 | — |
+| tree | 209 | 1/1 | 322 | — |
+| tree_bare | 209 | 1/1 | 345 | — |
+| mug on a desk | 198 | 1/1 | 419 | — |
+| tower | 251 | 2/2 | 392 | — |
+| unknown ("hypercube") | 219 | 1/2 | 392 | `lexicon/hypercube` |
+
+The last row is the intended failure: an unknown noun is reported by name and
+nothing is drawn in its place.
+
+## Known limitations
+
+* **Quality.** These are stylised vector constructions. They are legible and
+  semantically checkable; they are nowhere near a diffusion model, and this is not
+  a claim that they are.
+* **One figure abstraction.** A crowd is instanced bodies with no interaction
+  between them; there is no second body plan for a non-human creature.
+* **Faces.** A few curves: two eyes, brows, a nose shadow, a mouth. No expression
+  control, no profile view, no age.
+* **Cloth.** No simulation. The shell is an offset of the body with a hem, and the
+  folds are strokes at authored anchors (shoulder, hem, waist).
+* **Occlusion** is painter's order over surfaces, not depth-tested geometry.
+  A part behind another is behind it because it was emitted on a lower layer.
+* **Lighting** is one gradient per surface plus a contact shadow. There is no
+  shadow cast from one body part onto another, and no light transport.
+* **Revision** can only repair what it has a rule for. Missing abstractions stop
+  it, and it says so.
+* **Knowledge is authored.** Proportions, the lexicon, and the abstraction set are
+  priors written by hand and labelled with a version. Nothing in this engine was
+  learned from data, and the store records measurements; it does not invent rules.
+* **Performance** is O(surfaces × covered pixels). 640×480 is ~0.3–0.5 s in a debug
+  build; larger frames and rain are the expensive cases.
+
+## Layout
+
+```
+origin/src/
+  construct/   curve · paint · figure · environment · solve · render · evaluate · revise
+  prompt/      parse · tags · relations · normalize · semantic
+  visual_graph/ entity · relationship · constraints · validation
+  knowledge/   attempt store, versioned promotion, provenance
+  adapters/    Safetensors/LoRA inspection (measurement only, never execution)
+  render/      image operators for the editor (stylize, expand)
+  net/ image/ util/ service.rs state.rs
 ```
 
-`ORIGIN_PORT`, `ORIGIN_STATE` (default `./state`), `ORIGIN_WEB`. The first
-account created on a fresh install is the owner.
-
-## Honest limitations
-
-1. **This is not diffusion quality and does not claim to be.** The images read
-   as flat vector construction: a figure with the right parts in the right
-   places, not a convincing illustration. Reaching diffusion quality needs
-   data, weights and compute, and there is no path to it from this code alone.
-2. **The noun→grammar table is authored prior knowledge.** `morphology()` maps
-   words to grammars by hand. It should be learned from measured results; today
-   it is a table, and the table is where "a street is a building mass" lives.
-3. **The lexicon is small** (~90 nouns, ~200 property words). Anything outside it
-   becomes `unplaced` and the coverage number in the response falls.
-4. **Poses are shared across instances.** `count > 1` replicates one construction
-   with an offset; there is no per-instance pose variation.
-5. **Foliage, cloth folds and facial features are thin.** Branches taper to bare
-   twigs; there is no leaf mass, no cloth simulation, and eyes are two marks.
-6. **The revision loop is exercised by one prompt in ten**, and there it fails to
-   improve. Its knobs were written for the figure grammar first.
-7. **A LoRA cannot be converted to ORIGIN.** Its effect is a function on a
-   different parameter space. The adapter measures it; nothing pretends to run
-   it.
-8. **Timings in the table are a debug build.** Release is roughly 3–5× faster.
+`cargo test` runs 140 unit tests, 11 architectural requirements and the benchmark
+suite.

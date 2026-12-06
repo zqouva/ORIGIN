@@ -5,12 +5,10 @@
 //! expressed through `l0`, it is not part of ORIGIN yet.
 //!
 //! ```text
-//!   image pipeline (the target)
+//!   image pipeline
 //!     prompt        prose  -> semantic intent: subjects, parts, relations
-//!     visual_graph  intent -> entities, links, checkable constraints
-//!     composition   graph  -> placements, coverage order, focal list
-//!     synthesis     structure then appearance          (not built yet)
-//!     refinement    evaluate, revise, keep improvements (not built yet)
+//!     visual_graph  intent -> entities, ports, checkable constraints
+//!     construct     graph  -> abstractions, contours, raster, evaluation, revision
 //!     raster        linear-light canvas and scalar fields
 //!
 //!   reasoning substrate (retained)
@@ -26,7 +24,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub mod adapters;
-pub mod composition;
+pub mod construct;
 pub mod g;
 pub mod geom;
 pub mod image;
@@ -42,7 +40,6 @@ pub mod raster;
 pub mod render;
 pub mod service;
 pub mod state;
-pub mod synthesis;
 pub mod util;
 pub mod visual_graph;
 

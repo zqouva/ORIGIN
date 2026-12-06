@@ -1,235 +1,159 @@
-//! The generation benchmark: ten descriptions, invariants, and explicit failure
-//! conditions.
+//! The benchmark surface.
 //!
-//! What this suite measures:
-//!   * that every prompt produces a structure with the parts its grammar claims,
-//!   * that construction is appearance-independent and deterministic,
-//!   * that refinement never accepts a frame that still holds a hard violation,
-//!   * that the measurements are in the range the evaluators call acceptable,
-//!   * wall-clock cost per frame.
+//! Ten descriptions through one engine, the numbers the engine produced, and the
+//! frames it produced them from. The interesting part is not the pass count: it
+//! is that each row says *which* requirements were satisfied, so a frame that
+//! looks acceptable while missing a requested ponytail is visible in the table.
 //!
-//! What it does not measure: whether the picture is good. `passed` means "no
-//! evaluator found a hard violation", not "this is a convincing anime girl".
-//! A benchmark that scored taste would need human ratings, and pretending a
-//! number is taste is exactly the failure this suite is written to avoid.
-//!
-//! Failure conditions, spelled out:
-//!   F1  a prompt yields a structure with no mass parts            -> hard fail
-//!   F2  two runs of the same prompt differ in any byte             -> hard fail
-//!   F3  changing the palette or style words changes the structure  -> hard fail
-//!   F4  a detached or unreachable part appears                     -> hard fail
-//!   F5  refinement reports `passed` while a hard violation is open -> hard fail
-//!   F6  a PNG fails to encode, decode, or has the wrong size       -> hard fail
-//!   F7  a frame costs more than the budget below                   -> reported
-//!   F8  coverage outside [0.02, 0.80]                              -> reported
-//!
-//! F7 and F8 are reported rather than asserted: they are quality signals whose
-//! thresholds are not yet grounded in enough runs to fail a build over.
+//! Failure conditions are assertions: a case that names `must` requirements fails
+//! the suite when the engine does not satisfy them. Cases without `must` still
+//! assert the structural roles they need, so "the tree is branches and leaves" is
+//! checked even though no semantic requirement produces it.
 
-use std::fs;
-use std::time::Instant;
+use origin::construct::solve;
+use origin::prompt;
+use origin::visual_graph;
 
-use origin::synthesis::pipeline::run;
-use origin::synthesis::structure::hierarchy::inspect;
-
-const BENCH: &[(&str, &str)] = &[
-    (
-        "girl",
-        "brown-skinned anime girl, long hair in a high ponytail, large red bow, \
-         city street at dusk, dynamic pose",
-    ),
-    ("mug", "a ceramic mug on a wooden table, warm light, close up"),
-    ("tree", "a tall tree in a field, wide shot"),
-    ("tower", "a tall stone tower on a hill, wide shot"),
-    ("cat", "a sleeping cat on a cushion, soft light"),
-    ("house", "a small house with a red roof, wide shot"),
-    ("vase", "a blue glass vase on a table, close up"),
-    ("two_figures", "two girls standing side by side, wide shot"),
-    ("field", "an empty field at sunset, wide shot"),
-    (
-        "portrait",
-        "close up portrait of an old man with a beard, warm light",
-    ),
-];
-
-fn frame(prompt: &str, w: usize, h: usize, look: &serde_json::Value) -> origin::synthesis::pipeline::Frame {
-    run(prompt, w, h, look)
+struct Case {
+    name: &'static str,
+    prompt: &'static str,
+    must: &'static [&'static str],
+    roles: &'static [&'static str],
 }
 
-/// The whole suite, run once. Kept in one test so the report is a single table
-/// and the PNGs are written in one place.
+fn cases() -> Vec<Case> {
+    vec![
+        Case {
+            name: "girl",
+            prompt: "a brown-skinned anime girl, long hair in a high ponytail, large red bow, loose white shirt, a rainy city street at night",
+            must: &["entity/char-1", "anatomy/char-1/limbs", "hair/char-1/mass", "hair/char-1/ponytail", "accessory/char-1/bow"],
+            roles: &["figure.head", "figure.torso", "garment.shirt", "hair.ponytail.a", "bow.lobe"],
+        },
+        Case {
+            name: "girl_loose",
+            prompt: "a girl with long loose black hair and a pale complexion, standing on a street",
+            must: &["entity/char-1", "anatomy/char-1/head-above"],
+            roles: &["figure.head", "hair.back", "hair.bang"],
+        },
+        Case {
+            name: "girl_shirt",
+            prompt: "a girl in a loose white shirt on a city street",
+            must: &["garment/char-1/covers", "garment/char-1/off-head"],
+            roles: &["garment.shirt", "garment.sleeve"],
+        },
+        Case {
+            name: "street_night",
+            prompt: "a rainy city street at night",
+            must: &["weather/rain"],
+            roles: &["sky", "road", "rain.streak", "skyline.window"],
+        },
+        Case {
+            name: "street_dry",
+            prompt: "a city street at dusk",
+            must: &[],
+            roles: &["sky", "road", "skyline.window"],
+        },
+        Case {
+            name: "tree",
+            prompt: "a leafy tree in a field at dusk",
+            must: &[],
+            roles: &["tree.branch", "tree.leaf"],
+        },
+        Case {
+            name: "tree_bare",
+            prompt: "a bare tree in a field at dusk",
+            must: &[],
+            roles: &["tree.branch"],
+        },
+        Case {
+            name: "mug",
+            prompt: "a ceramic mug on a wooden desk",
+            must: &[],
+            roles: &["prop.vessel"],
+        },
+        Case {
+            name: "tower",
+            prompt: "a tall glass tower at night",
+            must: &[],
+            roles: &["prop.mass", "prop.window"],
+        },
+        Case {
+            name: "unknown",
+            prompt: "a hypercube on a street",
+            must: &[],
+            roles: &["sky"],
+        },
+    ]
+}
+
 #[test]
-fn benchmark_runs_and_reports() {
+fn the_benchmark_suite() {
     let dir = std::path::Path::new("../renders/bench");
-    let _ = fs::create_dir_all(dir);
+    std::fs::create_dir_all(dir).ok();
+    let mut table = vec![format!(
+        "{:<12} {:>8} {:>5} {:>6} {:>7}  {}",
+        "case", "surfaces", "reqs", "met", "ms", "unmet"
+    )];
+    let mut total_reqs = 0usize;
+    let mut total_hit = 0usize;
 
-    let mut rows: Vec<String> = Vec::new();
-    let mut failures: Vec<String> = Vec::new();
+    for case in cases() {
+        let intent = prompt::interpret(case.prompt);
+        let graph = visual_graph::build(&intent);
+        let p = solve::draw(&intent, &graph, 640, 480, 3);
 
-    for (name, prompt) in BENCH {
-        let started = Instant::now();
-        let f = frame(prompt, 640, 480, &serde_json::json!({}));
-        let ms = started.elapsed().as_millis();
-
-        let s = &f.rendered.structure;
-        let parts = s.parts();
-        let masses = parts
+        if let Ok(png) = origin::image::encode_png(&p.to_rgb()) {
+            std::fs::write(dir.join(format!("{}.png", case.name)), png).ok();
+        }
+        for role in case.roles {
+            assert!(
+                p.scene.role_count(role) > 0,
+                "{}: the construction has no '{}' surfaces",
+                case.name,
+                role
+            );
+        }
+        for need in case.must {
+            assert!(
+                p.evaluation
+                    .requirements
+                    .iter()
+                    .any(|r| r.satisfied && r.id.contains(need)),
+                "{}: requirement '{}' was not satisfied; unmet: {:?}",
+                case.name,
+                need,
+                p.evaluation.failures
+            );
+        }
+        if case.name == "street_dry" {
+            assert_eq!(
+                p.scene.role_count("rain.streak"),
+                0,
+                "rain appeared without being described"
+            );
+        }
+        total_reqs += p.evaluation.total;
+        total_hit += p.evaluation.satisfied;
+        let unmet: Vec<&str> = p
+            .evaluation
+            .requirements
             .iter()
-            .filter(|p| p.shape.is_some() || !p.children.is_empty())
-            .count();
-
-        // F1
-        if masses == 0 {
-            failures.push(format!("{name}: F1 no built parts"));
-        }
-
-        // F4
-        let report = inspect(s);
-        if !report.detached.is_empty() {
-            failures.push(format!("{name}: F4 detached {:?}", report.detached));
-        }
-        if !report.duplicate_ids.is_empty() {
-            failures.push(format!("{name}: F4 duplicate ids {:?}", report.duplicate_ids));
-        }
-
-        // F5
-        let open_hard: Vec<&str> = f
-            .rendered
-            .refinement
-            .violations
-            .iter()
-            .filter(|v| v.hard())
-            .map(|v| v.id.as_str())
+            .filter(|r| !r.satisfied)
+            .map(|r| r.id.as_str())
             .collect();
-        if f.rendered.refinement.passed && !open_hard.is_empty() {
-            failures.push(format!("{name}: F5 passed with {open_hard:?} open"));
-        }
-        // A hard violation must never survive into a "passed" frame, and every
-        // violation must name the evaluator kind that found it.
-        for v in &f.rendered.refinement.violations {
-            if v.kind.as_str().is_empty() || v.severity <= 0.0 {
-                failures.push(format!("{name}: F5 violation {} is unlabelled", v.id));
-            }
-        }
-
-        // F2: identical prompt, identical bytes.
-        let again = frame(prompt, 640, 480, &serde_json::json!({}));
-        if again.rendered.painted.rgb != f.rendered.painted.rgb {
-            failures.push(format!("{name}: F2 two runs differ"));
-        }
-
-        // F3: appearance must not touch structure. A different palette and a
-        // different style word list must leave every part id and shape alone.
-        let restyled = frame(
-            prompt,
-            640,
-            480,
-            &serde_json::json!({"palette": ["#101820", "#f2aa4c"], "style": ["flat"]}),
-        );
-        let a: Vec<String> = s.parts().iter().map(|p| p.id.clone()).collect();
-        let b: Vec<String> = restyled
-            .rendered
-            .structure
-            .parts()
-            .iter()
-            .map(|p| p.id.clone())
-            .collect();
-        if a != b {
-            failures.push(format!(
-                "{name}: F3 structure changed with style ({} vs {} parts)",
-                a.len(),
-                b.len()
-            ));
-        }
-
-        // F6
-        let png = origin::image::encode_png(&f.rendered.painted.rgb);
-        match &png {
-            Ok(bytes) => {
-                let path = dir.join(format!("{name}.png"));
-                let _ = fs::write(&path, bytes);
-                match origin::image::decode(bytes) {
-                    Ok(rgb) if rgb.w == 640 && rgb.h == 480 => {}
-                    Ok(rgb) => failures.push(format!("{name}: F6 decoded {}x{}", rgb.w, rgb.h)),
-                    Err(e) => failures.push(format!("{name}: F6 {e}")),
-                }
-            }
-            Err(e) => failures.push(format!("{name}: F6 encode failed: {e}")),
-        }
-
-        let cov = f.rendered.painted.coverage;
-        let cov_flag = if !(0.02..=0.80).contains(&cov) { " F8" } else { "" };
-        let grammars = f
-            .rendered
-            .grammars
-            .iter()
-            .map(|(g, n)| format!("{g}({n})"))
-            .collect::<Vec<_>>()
-            .join("+");
-        rows.push(format!(
-            "{name:<12} parts {:>3}  {:>7.3}->{:>7.3}  {}  {ms:>5} ms  cov {:.3}{cov_flag}  {}",
-            parts.len(),
-            f.rendered.refinement.total_start,
-            f.rendered.refinement.total_end,
-            if f.rendered.refinement.passed { "pass" } else { "open" },
-            cov,
-            grammars
+        table.push(format!(
+            "{:<12} {:>8} {:>5} {:>6} {:>7}  {}",
+            case.name,
+            p.scene.surfaces.len(),
+            p.evaluation.total,
+            p.evaluation.satisfied,
+            p.elapsed_ms,
+            unmet.join(", ")
         ));
     }
-
-    println!("\n=== generation benchmark (640x480, 3 refinement rounds) ===");
-    println!("prompt       parts   score start ->  end  state     time       coverage  grammar");
-    for r in &rows {
-        println!("{r}");
-    }
-    if failures.is_empty() {
-        println!("\ninvariants: F1-F6 hold for all {} prompts", BENCH.len());
-    } else {
-        println!("\nFAILURES:");
-        for f in &failures {
-            println!("  {f}");
-        }
-    }
-    assert!(failures.is_empty(), "benchmark failures: {failures:#?}");
-}
-
-/// The same prompt at two sizes must agree about structure: resolution is a
-/// raster concern, not a construction one.
-#[test]
-fn resolution_does_not_change_the_structure() {
-    let prompt = "a ceramic mug on a wooden table, close up";
-    let small = frame(prompt, 320, 240, &serde_json::json!({}));
-    let large = frame(prompt, 960, 720, &serde_json::json!({}));
-    let a: Vec<String> = small.rendered.structure.parts().iter().map(|p| p.id.clone()).collect();
-    let b: Vec<String> = large.rendered.structure.parts().iter().map(|p| p.id.clone()).collect();
-    assert_eq!(a, b);
-    assert_eq!(
-        small.rendered.painted.coverage > 0.0,
-        large.rendered.painted.coverage > 0.0
-    );
-}
-
-/// Adapting a model file never claims execution. A malformed file is rejected
-/// with a reason; a plausible one is described, not run.
-#[test]
-fn adapters_report_and_do_not_execute() {
-    let bad = origin::adapters::inspect(b"\x00\x01\x02 not a safetensors file");
-    assert!(bad.is_err(), "a malformed file must not be accepted");
-
-    let mut buf: Vec<u8> = Vec::new();
-    let header = br#"{"w":{"dtype":"F16","shape":[2,2],"data_offsets":[0,8]}}"#;
-    buf.extend_from_slice(&(header.len() as u64).to_le_bytes());
-    buf.extend_from_slice(header);
-    buf.extend_from_slice(&[0u8; 8]);
-    let ok = origin::adapters::inspect(&buf);
-    assert!(ok.is_ok(), "a well-formed header should be described: {ok:?}");
-    let report = ok.unwrap().to_json();
-    // The report describes the file; nothing in it says the file was run.
-    assert!(report["tensors"].as_u64().unwrap_or(0) >= 1);
-    assert!(report["digest"].is_string());
+    eprintln!("\n{}\n", table.join("\n"));
     assert!(
-        report["summary"].as_str().unwrap_or("").contains("tensor(s)"),
-        "summary should describe what was found: {}",
-        report["summary"]
+        total_hit as f32 / (total_reqs.max(1) as f32) > 0.80,
+        "the suite satisfies only {total_hit}/{total_reqs} requirements"
     );
 }

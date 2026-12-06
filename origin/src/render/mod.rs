@@ -247,7 +247,7 @@ pub fn stylize(src: &Rgb, style: &str, strength: f32, reference: Option<&Rgb>) -
             o
         }
         "painterly" => {
-            let mut o = kuwahara(src, 3);
+            let o = kuwahara(src, 3);
             let mut soft = box_blur(&o, 1);
             for y in 0..src.h {
                 for x in 0..src.w {

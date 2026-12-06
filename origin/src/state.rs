@@ -235,13 +235,14 @@ impl App {
         let accounts = Accounts::open(root.join("accounts.json"));
         // The sample frame is generated once, through the same pipeline a request
         // uses, so the studio always has something real to open.
-        let frame = crate::synthesis::pipeline::run(
-            "anime girl with long hair in a high ponytail and a red bow",
-            720,
-            540,
-            &serde_json::json!({}),
-        );
-        let sample_png = crate::image::encode_png(&frame.rendered.painted.rgb).unwrap_or_default();
+        let sample = {
+            let intent = crate::prompt::interpret(
+                "anime girl with long hair in a high ponytail and a red bow, city street at dusk",
+            );
+            let graph = crate::visual_graph::build(&intent);
+            crate::construct::solve::draw(&intent, &graph, 720, 540, 3)
+        };
+        let sample_png = crate::image::encode_png(&sample.to_rgb()).unwrap_or_default();
         Ok(App {
             root,
             web,

@@ -424,6 +424,23 @@ pub const ATTRS: &[Attr] = &[
     a("turning", AttrKey::Pose, "turning"),
     a("dancing", AttrKey::Pose, "dancing"),
     a("holding", AttrKey::Pose, "holding"),
+    // --- modifiers the construction consumes --------------------------------
+    // These are properties, not nouns: binding them keeps them out of the
+    // unplaced list, and each one is read by an abstraction rather than being
+    // recorded and ignored.
+    a("pale complexion", AttrKey::SkinTone, "pale"),
+    a("brown complexion", AttrKey::SkinTone, "brown"),
+    a("dark complexion", AttrKey::SkinTone, "dark"),
+    a("rainy", AttrKey::Mood, "rainy"),
+    a("snowy", AttrKey::Mood, "snowy"),
+    a("windy", AttrKey::Mood, "windy"),
+    a("loose", AttrKey::Material, "loose"),
+    a("baggy", AttrKey::Material, "loose"),
+    a("tight", AttrKey::Material, "tight"),
+    a("fitted", AttrKey::Material, "tight"),
+    a("leafy", AttrKey::Material, "leafy"),
+    a("bare", AttrKey::Material, "bare"),
+    a("tall", AttrKey::Size, "tall"),
 ];
 
 const fn a(phrase: &'static str, key: AttrKey, value: &'static str) -> Attr {

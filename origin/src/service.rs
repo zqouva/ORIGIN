@@ -124,21 +124,22 @@ fn health(app: &Arc<App>) -> Response {
     let stats = store.stats();
     Response::ok(json!({
         "ok": true,
-        "engine": format!("ORIGIN gen1 · {}", crate::VERSION),
-        "abi": "gen1",
+        "engine": format!("ORIGIN construct · {}", crate::VERSION),
+        "abi": "construct/2",
         "styles": crate::render::STYLES,
         "uptime_seconds": now_secs().saturating_sub(app.started_at),
         "started": app.started,
         "substrate": crate::l0::manifest(),
         "pipeline": {
-            "stages": [
-                "prompt", "visual_graph", "composition", "structure_synthesis",
-                "appearance", "refinement", "raster"
-            ],
-            "renderer": "origin.synthesis/1",
+            "stages": ["prompt", "visual_graph", "solve", "render", "evaluate", "revise"],
+            "renderer": "origin.construct/2",
             "neural_weights": false,
             "three_d": false,
-            "grammars": ["biped", "quadruped", "branching", "massing", "vessel", "scenery", "generic"]
+            "abstractions": [
+                "figure.anatomy/1", "hair.mass/1", "hair.strand/1", "cloth.shell/1",
+                "street.perspective/1", "weather.rain/1", "tree.rewrite/1",
+                "prop.vessel/1", "massing.block/1"
+            ]
         },
         "knowledge": {
             "attempts": stats.attempts,
@@ -153,9 +154,9 @@ fn health(app: &Arc<App>) -> Response {
             "torn_tail": ledger.ledger().was_torn()
         },
         "notes": [
-            "no pretrained weights",
-            "images are constructed: swept-spine structure, then appearance",
-            "quality is measured per evaluator; no single number is a verdict"
+            "no pretrained weights, no 3-D scene, no per-noun templates",
+            "images are constructed: abstractions and ports, cubic contours, raster",
+            "quality is a list of measured requirements; there is no single verdict score"
         ]
     }))
 }
@@ -269,51 +270,72 @@ fn generate(app: &Arc<App>, req: &Request) -> Response {
     let look = j.get("look").cloned().unwrap_or_else(|| json!({}));
     let rounds = j["rounds"].as_u64().unwrap_or(3).clamp(0, 4) as usize;
 
+    let _ = &look;
     let started = now_ms();
     let intent = crate::prompt::interpret(&description);
     let graph = crate::visual_graph::build(&intent);
-    let frame = crate::composition::Frame::new(w, h);
-    let plan = crate::composition::plan(&graph, frame);
-    let style = crate::synthesis::style_from(&intent, &look);
     let key = crate::knowledge::feature_key(&intent);
     let digest = digest_hex(description.as_bytes());
 
-    // Retrieval seeds the first knob set; it never decides the result.
-    let base = crate::synthesis::structure::construction::default_knobs();
-    let (seeded, prior) = {
-        let store = app.synthesis_knowledge.lock().unwrap();
-        let prior = store.seed(&key).cloned();
-        (crate::synthesis::pipeline::seed_knobs(&base, prior.as_ref()), prior.is_some())
-    };
-
-    let rendered = crate::synthesis::pipeline::render(&intent, &graph, &plan, &style, &seeded, rounds);
-    let png = crate::image::encode_png(&rendered.painted.rgb).unwrap_or_default();
+    let painting = crate::construct::solve::draw(&intent, &graph, w, h, rounds);
+    let png = crate::image::encode_png(&painting.to_rgb()).unwrap_or_default();
     let total_ms = (now_ms() - started) as f64;
+    let violations = painting.evaluation.failures.clone();
 
-    let violations: Vec<String> = rendered
-        .refinement
-        .violations
-        .iter()
-        .map(|v| v.id.clone())
-        .collect();
+    // The controls the revision loop settled on, as the knobs the store keeps.
+    let mut knobs: std::collections::BTreeMap<String, f32> = std::collections::BTreeMap::new();
+    let c = &painting.controls;
+    for (name, v) in [
+        ("hair.length", c.hair_length),
+        ("ponytail.length", c.ponytail_length),
+        ("bow.scale", c.bow_scale),
+        ("arm.lift.r", c.arm_lift_r),
+        ("arm.lift.l", c.arm_lift_l),
+        ("arm.bend", c.arm_bend),
+        ("garment.looseness", c.looseness),
+        ("figure.size", c.size),
+        ("figure.lean", c.lean),
+    ] {
+        knobs.insert(name.to_string(), v);
+    }
+    // Satisfaction per requirement kind. There is no other score.
+    let mut scores: std::collections::BTreeMap<String, f32> = std::collections::BTreeMap::new();
+    for r in &painting.evaluation.requirements {
+        let e = scores.entry(r.kind.to_string()).or_insert(0.0);
+        if r.satisfied {
+            *e += 1.0;
+        }
+    }
+    let per_kind: Vec<(String, f32)> = scores.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    for (kind, hit) in per_kind {
+        let total = painting
+            .evaluation
+            .requirements
+            .iter()
+            .filter(|r| r.kind == kind)
+            .count() as f32;
+        scores.insert(kind, hit / total.max(1.0));
+    }
+    let prior = app.synthesis_knowledge.lock().unwrap().seed(&key).is_some();
     let (recorded, promoted) = {
         let mut store = app.synthesis_knowledge.lock().unwrap();
+        let passed = painting.evaluation.failures.is_empty();
         let mut rec = crate::knowledge::AttemptRecord::new(key.clone(), digest.clone());
-        rec.knobs = rendered.refinement.knobs.clone();
-        rec.scores = rendered.refinement.scores.clone();
-        rec.total = rendered.refinement.total_end;
-        rec.accepted = rendered.refinement.passed;
+        rec.knobs = knobs.clone();
+        rec.scores = scores.clone();
+        rec.total = painting.evaluation.grade();
+        rec.accepted = passed;
         rec.violations = violations.clone();
         rec.duration_ms = total_ms as u64;
-        rec.generation = 1;
+        rec.generation = 2;
         let recorded = store.record(rec).is_ok();
         let mut promoted = 0u32;
-        if rendered.refinement.passed {
+        if passed {
             if let Ok(v) = store.promote_measured(
                 &key,
-                rendered.refinement.knobs.clone(),
-                rendered.refinement.scores.clone(),
-                rendered.refinement.total_end,
+                knobs.clone(),
+                scores.clone(),
+                painting.evaluation.grade(),
                 &format!("prompt:{digest}"),
             ) {
                 promoted = v;
@@ -324,8 +346,8 @@ fn generate(app: &Arc<App>, req: &Request) -> Response {
 
     let mut out = json!({
         "ok": true,
-        "engine": "origin.synthesis/1",
-        "engine_note": "constructed from a swept-spine structure, painted, then revised; no neural weights and no 3-D scene",
+        "engine": "origin.construct/2",
+        "engine_note": "constructed in image space: semantic graph, abstractions and ports, cubic contours, raster; no weights, no 3-D scene, no per-noun templates",
         "png": b64::encode(&png),
         "width": w,
         "height": h,
@@ -334,29 +356,22 @@ fn generate(app: &Arc<App>, req: &Request) -> Response {
         "subject": intent.subjects.first().map(|s| s.noun.clone()).unwrap_or_default(),
         "intent": intent,
         "graph": graph,
-        "plan": plan,
-        "structure": structure_json(&rendered.structure),
-        "grammars": rendered.grammars,
-        "appearance": {
-            "coverage": rendered.painted.coverage,
-            "line_pixels": rendered.painted.lines,
-            "saturation": rendered.painted.saturation,
-            "shading": format!("{:?}", style.shading).to_ascii_lowercase(),
-            "line_width": style.line,
-            "notes": rendered.painted.notes,
-        },
+        "structure": construct_json(&painting),
+        "evaluation": painting.evaluation,
         "refinement": {
-            "rounds": rendered.refinement.rounds,
-            "kept": rendered.refinement.kept,
-            "rejected": rendered.refinement.rejected,
-            "passed": rendered.refinement.passed,
-            "total_start": rendered.refinement.total_start,
-            "total_end": rendered.refinement.total_end,
-            "scores": rendered.refinement.scores,
-            "violations": rendered.refinement.violations,
-            "resolved": rendered.refinement.resolved,
-            "limitations": rendered.refinement.limitations,
-            "attempts": rendered.refinement.history.len(),
+            "builds": painting.builds,
+            "grade_start": painting.trace.grade_start,
+            "grade_end": painting.trace.grade_end,
+            "kept": painting.trace.kept,
+            "rejected": painting.trace.rejected,
+            "stuck_on": painting.trace.stuck_on,
+            "steps": painting.trace.steps,
+            "passed": painting.evaluation.failures.is_empty(),
+        },
+        "appearance": {
+            "surfaces": painting.scene.surfaces.len(),
+            "coverage": painting.raster.coverage,
+            "mean_luma": painting.raster.mean_luma(),
         },
         "knowledge": {
             "key": key,
@@ -364,7 +379,7 @@ fn generate(app: &Arc<App>, req: &Request) -> Response {
             "recorded": recorded,
             "promoted_version": promoted,
         },
-        "notes": rendered.notes,
+        "notes": painting.notes,
     });
 
     {
@@ -383,7 +398,7 @@ fn generate(app: &Arc<App>, req: &Request) -> Response {
                     "width": w,
                     "height": h,
                     "seed": seed,
-                    "engine": "origin.synthesis/1",
+                    "engine": "origin.construct/2",
                 }),
             );
         }
@@ -394,24 +409,24 @@ fn generate(app: &Arc<App>, req: &Request) -> Response {
     Response::ok(out)
 }
 
-/// The structure, in the shape the interface can inspect without re-deriving it.
-fn structure_json(s: &crate::synthesis::structure::Structure) -> Value {
-    let parts = s.parts();
+/// The construction, in the shape the interface can inspect without re-deriving
+/// it: what was built, where the ports landed, and what the loop settled on.
+fn construct_json(p: &crate::construct::solve::Painting) -> Value {
+    let mut roles: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    let mut groups: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for s in &p.scene.surfaces {
+        *roles.entry(s.role.clone()).or_insert(0) += 1;
+        groups.insert(s.group.clone());
+    }
     json!({
-        "parts": parts.len(),
-        "depth": s.root.depth(),
-        "bbox": s.bbox(),
-        "params": s.params,
-        "provenance": s.provenance,
-        "notes": s.notes,
-        "part_list": parts.iter().map(|p| json!({
-            "id": p.id,
-            "label": p.label,
-            "category": p.category,
-            "role": p.role,
-            "z": p.z,
-            "attached": p.attach.is_some(),
-        })).collect::<Vec<_>>(),
+        "surfaces": p.scene.surfaces.len(),
+        "roles": roles,
+        "groups": groups,
+        "ports": p.scene.ports,
+        "parts": p.parts,
+        "controls": p.controls,
+        "notes": p.scene.notes,
+        "builds": p.builds,
     })
 }
 
@@ -458,31 +473,23 @@ fn intent(req: &Request) -> Response {
     let semantic = crate::prompt::interpret(prompt);
     let graph = crate::visual_graph::build(&semantic);
     let validation = crate::visual_graph::validate(&graph);
-    let frame = crate::composition::Frame::new(w, h);
-    let plan = crate::composition::plan(&graph, frame);
-    let style = crate::synthesis::style_from(&semantic, &json!({}));
-    let constructed = crate::synthesis::structure::construct(&semantic, &graph, &plan);
+    // A smaller frame than a generation request: this route is for reading the
+    // construction, not for shipping a picture.
+    let (w, h) = (w.min(960), h.min(720));
+    let painting = crate::construct::solve::draw(&semantic, &graph, w, h, 0);
 
     Response::ok(json!({
         "ok": true,
-        "engine": "origin.synthesis/1",
-        "stage": "structure",
-        "stages_built": ["prompt", "visual_graph", "composition", "synthesis.structure"],
-        "stages_missing": ["synthesis.appearance", "refinement", "raster.composite"],
+        "engine": "origin.construct/2",
+        "stage": "construction",
+        "stages_built": ["prompt", "visual_graph", "solve", "render", "evaluate"],
         "total_ms": (now_ms() - started) as f64,
         "intent": semantic,
         "graph": graph,
         "validation": validation,
-        "plan": plan,
-        "structure": structure_json(&constructed.structure),
-        "grammars": constructed.grammars,
-        "style": {
-            "names": style.names,
-            "shading": format!("{:?}", style.shading).to_ascii_lowercase(),
-            "line": style.line,
-            "texture": style.texture,
-        },
-        "note": "structure only; POST /api/generate runs appearance, refinement and the raster",
+        "structure": construct_json(&painting),
+        "evaluation": painting.evaluation,
+        "note": "the same construction POST /api/generate runs, without recording an attempt",
     }))
 }
 
