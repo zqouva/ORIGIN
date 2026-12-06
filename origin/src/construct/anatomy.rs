@@ -153,7 +153,7 @@ pub fn hand_outline(
 /// Points: inner ankle → heel → sole → pointed toe → instep → outer ankle.
 pub fn foot_outline(ankle: (f32, f32), side: f32, drop: f32) -> Vec<(f32, f32)> {
     let (ax, ay) = ankle;
-    let sole = ay + drop;
+    let _sole = ay + drop;
     let rel = [
         (-side * 0.085, 0.05),
         (-side * 0.105, drop * 0.62),

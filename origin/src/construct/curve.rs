@@ -11,9 +11,9 @@
 //! hair that narrows to a point, and the negative space between an arm and a rib
 //! cage, without any of them being expressible as an offset of a primitive.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Pt {
     pub x: f32,
     pub y: f32,

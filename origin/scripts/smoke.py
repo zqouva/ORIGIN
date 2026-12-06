@@ -52,12 +52,17 @@ st, gen = call("POST", "/api/generate", {
     "width": 640, "height": 480, "seed": 1234,
     "look": {"shade": "soft", "palette": ["#2b1d3a", "#8b5cf6", "#f7e9ff"]},
 })
-ok("generate", st == 200 and gen.get("engine") == "renderer" and gen.get("png"), {k: gen.get(k) for k in ("engine", "passes", "subject")})
+ev = gen.get("evaluation") or {}
+ref = gen.get("refinement") or {}
+ok("generate", st == 200 and gen.get("engine") == "origin.construct/2" and gen.get("png"),
+   {k: gen.get(k) for k in ("engine", "subject", "evaluation")})
 if gen.get("png"):
     open("/workspace/chats/8428a7714c0378863e578e64/smoke-generate.png", "wb").write(base64.b64decode(gen["png"]))
-    print("     rubric", {k: round(v, 3) for k, v in gen["rubric"].items()})
-    print("     terms", [(t["text"], t["role"], t["weight"]) for t in gen["prompt"]["terms"]])
-    print("     adjusted", gen["adjusted"])
+    print("     grade %d/%d  failures %s" % (ev.get("satisfied", 0), ev.get("total", 0), ev.get("failures")))
+    print("     build ms", gen.get("total_ms"), "surfaces", (gen.get("appearance") or {}).get("surfaces"),
+          "builds", ref.get("builds"), "stuck_on", ref.get("stuck_on"))
+    for r in (ev.get("requirements") or [])[:6]:
+        print("     %-28s %-5s %s" % (r.get("id"), r.get("satisfied"), r.get("evidence")))
 
 st, sty = call("POST", "/api/stylize", {"image": b64, "style": "painterly", "strength": 0.85, "max_edge": 640})
 m = sty.get("metrics") or {}
