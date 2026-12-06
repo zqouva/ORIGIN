@@ -214,6 +214,9 @@ pub struct App {
     pub web: PathBuf,
     pub accounts: Mutex<Accounts>,
     pub knowledge: Mutex<Knowledge>,
+    /// Reusable construction knowledge (attempts, promoted abstractions,
+    /// versions). Separate from the L2 claim ledger above.
+    pub synthesis_knowledge: Mutex<crate::knowledge::Store>,
     pub sessions: Mutex<BTreeMap<String, String>>,
     pub encoder: Mutex<Encoder>,
     pub index: Mutex<Index>,
@@ -227,19 +230,24 @@ impl App {
         fs::create_dir_all(root.join("media")).map_err(|e| e.to_string())?;
         fs::create_dir_all(root.join("train")).map_err(|e| e.to_string())?;
         let knowledge = Knowledge::open(root.join("ledger.jsonl")).map_err(|e| e.to_string())?;
+        let synthesis_knowledge =
+            crate::knowledge::Store::open(root.join("synthesis")).map_err(|e| e.to_string())?;
         let accounts = Accounts::open(root.join("accounts.json"));
-        // The sample frame is generated once, from the renderer, so the studio
-        // always has something real to open.
-        let sample = crate::render::generate("mug, desk, warm light, close up", 720, 540, 20_261_205, &serde_json::json!({}));
-        let sample_png = sample["png"]
-            .as_str()
-            .and_then(|b| crate::util::b64::decode(b).ok())
-            .unwrap_or_default();
+        // The sample frame is generated once, through the same pipeline a request
+        // uses, so the studio always has something real to open.
+        let frame = crate::synthesis::pipeline::run(
+            "anime girl with long hair in a high ponytail and a red bow",
+            720,
+            540,
+            &serde_json::json!({}),
+        );
+        let sample_png = crate::image::encode_png(&frame.rendered.painted.rgb).unwrap_or_default();
         Ok(App {
             root,
             web,
             accounts: Mutex::new(accounts),
             knowledge: Mutex::new(knowledge),
+            synthesis_knowledge: Mutex::new(synthesis_knowledge),
             sessions: Mutex::new(BTreeMap::new()),
             encoder: Mutex::new(Encoder::default()),
             index: Mutex::new(Index::new()),

@@ -5,14 +5,18 @@
 //! no 3-D space, no perspective matrix and no virtual scene. A placement is a
 //! rectangle in image space plus a depth rank.
 //!
-//! The planner evaluates several candidate layouts instead of accepting its first
-//! guess, because the first guess is exactly what makes a generator look
-//! mechanical: everything centred, everything at the same scale.
+//! The planner seeds a bounded coordinate ascent from a handful of starting
+//! layouts and keeps the best candidate it actually scored. Seeds are a starting
+//! point, not the answer: the search moves the figure in x, y and scale and
+//! reports every evaluation, because the first guess is exactly what makes a
+//! generator look mechanical — everything centred, everything the same size.
 
 pub mod evaluation;
 pub mod layout;
 pub mod planner;
+pub mod solver;
 
 pub use evaluation::{score, PlanScore};
 pub use layout::{Anchor, Frame};
-pub use planner::{plan, CompositionPlan, Occlusion, Placement};
+pub use planner::{allocate_for, plan, CompositionPlan, Occlusion, Placement};
+pub use solver::{SearchStep, SearchTrace};

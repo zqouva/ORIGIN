@@ -116,34 +116,6 @@ pub fn classify(text: &str) -> Role {
     Role::Unknown
 }
 
-/// First subject word mentioned anywhere in the prose, in reading order.
-///
-/// `classify` only sees whole comma-separated terms, so a prompt written as a
-/// sentence ("a ceramic mug on a wooden table") carries no subject tag at all.
-/// This finds the subject the sentence actually names.
-pub fn subject_in(text: &str) -> Option<String> {
-    let t = text.to_ascii_lowercase();
-    let bytes = t.as_bytes();
-    let mut best: Option<(usize, &'static str)> = None;
-    for s in SUBJECTS {
-        let mut from = 0usize;
-        while let Some(i) = t[from..].find(s) {
-            let at = from + i;
-            let end = at + s.len();
-            let before_ok = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
-            let after_ok = end >= bytes.len() || !bytes[end].is_ascii_alphanumeric();
-            if before_ok && after_ok {
-                if best.map(|(bi, _)| at < bi).unwrap_or(true) {
-                    best = Some((at, s));
-                }
-                break;
-            }
-            from = at + 1;
-        }
-    }
-    best.map(|(_, s)| s.to_string())
-}
-
 /// Parse `"(mug:1.4), desk, warm light, close up"` plus `--negative` clauses.
 pub fn parse(input: &str) -> Parsed {
     let mut terms: Vec<Tag> = Vec::new();

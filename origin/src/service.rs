@@ -60,6 +60,7 @@ pub fn handle(app: &Arc<App>, req: &Request) -> Response {
         }
         ("POST", ["api", "generate"]) => generate(app, req),
         ("POST", ["api", "intent"]) => intent(req),
+        ("GET", ["api", "knowledge"]) => knowledge_route(app),
         ("POST", ["api", "animate"]) => Response::err(
             501,
             "animation is not part of generation 0; the renderer composes still frames only",
@@ -119,23 +120,42 @@ pub fn handle(app: &Arc<App>, req: &Request) -> Response {
 
 fn health(app: &Arc<App>) -> Response {
     let ledger = app.knowledge.lock().unwrap();
+    let store = app.synthesis_knowledge.lock().unwrap();
+    let stats = store.stats();
     Response::ok(json!({
         "ok": true,
-        "engine": format!("ORIGIN gen0 · {}", crate::VERSION),
-        "abi": "gen0",
+        "engine": format!("ORIGIN gen1 · {}", crate::VERSION),
+        "abi": "gen1",
         "styles": crate::render::STYLES,
         "uptime_seconds": now_secs().saturating_sub(app.started_at),
         "started": app.started,
         "substrate": crate::l0::manifest(),
+        "pipeline": {
+            "stages": [
+                "prompt", "visual_graph", "composition", "structure_synthesis",
+                "appearance", "refinement", "raster"
+            ],
+            "renderer": "origin.synthesis/1",
+            "neural_weights": false,
+            "three_d": false,
+            "grammars": ["biped", "quadruped", "branching", "massing", "vessel", "scenery", "generic"]
+        },
+        "knowledge": {
+            "attempts": stats.attempts,
+            "keys": stats.keys,
+            "active": stats.active,
+            "versions": stats.versions,
+            "corrupt": stats.corrupt
+        },
         "evidence": {
             "records": ledger.ledger().records().len(),
             "verified": ledger.ledger().verify().is_ok(),
-            "torn_tail": ledger.ledger().was_torn(),
+            "torn_tail": ledger.ledger().was_torn()
         },
         "notes": [
             "no pretrained weights",
-            "image composition is a renderer, not a model",
-            "search is bounded and declines rather than guessing"
+            "images are constructed: swept-spine structure, then appearance",
+            "quality is measured per evaluator; no single number is a verdict"
         ]
     }))
 }
@@ -247,34 +267,166 @@ fn generate(app: &Arc<App>, req: &Request) -> Response {
     let h = j["height"].as_u64().unwrap_or(480).clamp(128, 2048) as usize;
     let seed = j["seed"].as_u64().unwrap_or(1);
     let look = j.get("look").cloned().unwrap_or_else(|| json!({}));
-    let mut out = crate::render::generate(&description, w, h, seed, &look);
-    if let Some(b) = out["png"].as_str() {
-        if let Ok(bytes) = b64::decode(b) {
-            let name = format!(
-                "{}.png",
-                &digest_hex(format!("{}:{}:{}", description, seed, now_iso()).as_bytes())[..16]
+    let rounds = j["rounds"].as_u64().unwrap_or(3).clamp(0, 4) as usize;
+
+    let started = now_ms();
+    let intent = crate::prompt::interpret(&description);
+    let graph = crate::visual_graph::build(&intent);
+    let frame = crate::composition::Frame::new(w, h);
+    let plan = crate::composition::plan(&graph, frame);
+    let style = crate::synthesis::style_from(&intent, &look);
+    let key = crate::knowledge::feature_key(&intent);
+    let digest = digest_hex(description.as_bytes());
+
+    // Retrieval seeds the first knob set; it never decides the result.
+    let base = crate::synthesis::structure::construction::default_knobs();
+    let (seeded, prior) = {
+        let store = app.synthesis_knowledge.lock().unwrap();
+        let prior = store.seed(&key).cloned();
+        (crate::synthesis::pipeline::seed_knobs(&base, prior.as_ref()), prior.is_some())
+    };
+
+    let rendered = crate::synthesis::pipeline::render(&intent, &graph, &plan, &style, &seeded, rounds);
+    let png = crate::image::encode_png(&rendered.painted.rgb).unwrap_or_default();
+    let total_ms = (now_ms() - started) as f64;
+
+    let violations: Vec<String> = rendered
+        .refinement
+        .violations
+        .iter()
+        .map(|v| v.id.clone())
+        .collect();
+    let (recorded, promoted) = {
+        let mut store = app.synthesis_knowledge.lock().unwrap();
+        let mut rec = crate::knowledge::AttemptRecord::new(key.clone(), digest.clone());
+        rec.knobs = rendered.refinement.knobs.clone();
+        rec.scores = rendered.refinement.scores.clone();
+        rec.total = rendered.refinement.total_end;
+        rec.accepted = rendered.refinement.passed;
+        rec.violations = violations.clone();
+        rec.duration_ms = total_ms as u64;
+        rec.generation = 1;
+        let recorded = store.record(rec).is_ok();
+        let mut promoted = 0u32;
+        if rendered.refinement.passed {
+            if let Ok(v) = store.promote_measured(
+                &key,
+                rendered.refinement.knobs.clone(),
+                rendered.refinement.scores.clone(),
+                rendered.refinement.total_end,
+                &format!("prompt:{digest}"),
+            ) {
+                promoted = v;
+            }
+        }
+        (recorded, promoted)
+    };
+
+    let mut out = json!({
+        "ok": true,
+        "engine": "origin.synthesis/1",
+        "engine_note": "constructed from a swept-spine structure, painted, then revised; no neural weights and no 3-D scene",
+        "png": b64::encode(&png),
+        "width": w,
+        "height": h,
+        "total_ms": total_ms,
+        "seed": seed,
+        "subject": intent.subjects.first().map(|s| s.noun.clone()).unwrap_or_default(),
+        "intent": intent,
+        "graph": graph,
+        "plan": plan,
+        "structure": structure_json(&rendered.structure),
+        "grammars": rendered.grammars,
+        "appearance": {
+            "coverage": rendered.painted.coverage,
+            "line_pixels": rendered.painted.lines,
+            "saturation": rendered.painted.saturation,
+            "shading": format!("{:?}", style.shading).to_ascii_lowercase(),
+            "line_width": style.line,
+            "notes": rendered.painted.notes,
+        },
+        "refinement": {
+            "rounds": rendered.refinement.rounds,
+            "kept": rendered.refinement.kept,
+            "rejected": rendered.refinement.rejected,
+            "passed": rendered.refinement.passed,
+            "total_start": rendered.refinement.total_start,
+            "total_end": rendered.refinement.total_end,
+            "scores": rendered.refinement.scores,
+            "violations": rendered.refinement.violations,
+            "resolved": rendered.refinement.resolved,
+            "limitations": rendered.refinement.limitations,
+            "attempts": rendered.refinement.history.len(),
+        },
+        "knowledge": {
+            "key": key,
+            "seeded_from_store": prior,
+            "recorded": recorded,
+            "promoted_version": promoted,
+        },
+        "notes": rendered.notes,
+    });
+
+    {
+        let name = format!(
+            "{}.png",
+            &digest_hex(format!("{}:{}:{}", description, seed, now_iso()).as_bytes())[..16]
+        );
+        let _ = app.write_media(&name, &png);
+        if let Some(acct) = session(app, req) {
+            app.append(
+                "image",
+                json!({
+                    "author": acct.name,
+                    "prompt": description,
+                    "media": name,
+                    "width": w,
+                    "height": h,
+                    "seed": seed,
+                    "engine": "origin.synthesis/1",
+                }),
             );
-            let _ = app.write_media(&name, &bytes);
-            if let Some(acct) = session(app, req) {
-                app.append(
-                    "image",
-                    json!({
-                        "author": acct.name,
-                        "prompt": description,
-                        "media": name,
-                        "width": w,
-                        "height": h,
-                        "seed": seed,
-                        "engine": "renderer",
-                    }),
-                );
-            }
-            if let Some(o) = out.as_object_mut() {
-                o.insert("media".into(), json!(name));
-            }
+        }
+        if let Some(o) = out.as_object_mut() {
+            o.insert("media".into(), json!(name));
         }
     }
     Response::ok(out)
+}
+
+/// The structure, in the shape the interface can inspect without re-deriving it.
+fn structure_json(s: &crate::synthesis::structure::Structure) -> Value {
+    let parts = s.parts();
+    json!({
+        "parts": parts.len(),
+        "depth": s.root.depth(),
+        "bbox": s.bbox(),
+        "params": s.params,
+        "provenance": s.provenance,
+        "notes": s.notes,
+        "part_list": parts.iter().map(|p| json!({
+            "id": p.id,
+            "label": p.label,
+            "category": p.category,
+            "role": p.role,
+            "z": p.z,
+            "attached": p.attach.is_some(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn knowledge_route(app: &Arc<App>) -> Response {
+    let store = app.synthesis_knowledge.lock().unwrap();
+    let stats = store.stats();
+    Response::ok(json!({
+        "ok": true,
+        "stats": stats,
+        "attempts": store.attempts().len(),
+        "experiments": store.experiments().len(),
+        "verified": store.verify().is_ok(),
+        "path": store.path(),
+        "note": "retrieval seeds knobs; only a measured improvement is promoted",
+    }))
 }
 
 // -------------------------------------------------------------- the intent ---
@@ -308,24 +460,29 @@ fn intent(req: &Request) -> Response {
     let validation = crate::visual_graph::validate(&graph);
     let frame = crate::composition::Frame::new(w, h);
     let plan = crate::composition::plan(&graph, frame);
+    let style = crate::synthesis::style_from(&semantic, &json!({}));
+    let constructed = crate::synthesis::structure::construct(&semantic, &graph, &plan);
 
     Response::ok(json!({
         "ok": true,
-        "engine": "origin.structure",
-        "stage": "plan",
-        "stages_built": ["prompt", "visual_graph", "composition"],
-        "stages_missing": [
-            "synthesis.structure",
-            "synthesis.appearance",
-            "refinement",
-            "raster.composite"
-        ],
+        "engine": "origin.synthesis/1",
+        "stage": "structure",
+        "stages_built": ["prompt", "visual_graph", "composition", "synthesis.structure"],
+        "stages_missing": ["synthesis.appearance", "refinement", "raster.composite"],
         "total_ms": (now_ms() - started) as f64,
         "intent": semantic,
         "graph": graph,
         "validation": validation,
         "plan": plan,
-        "note": "no pixels are produced at this stage; structure synthesis is next",
+        "structure": structure_json(&constructed.structure),
+        "grammars": constructed.grammars,
+        "style": {
+            "names": style.names,
+            "shading": format!("{:?}", style.shading).to_ascii_lowercase(),
+            "line": style.line,
+            "texture": style.texture,
+        },
+        "note": "structure only; POST /api/generate runs appearance, refinement and the raster",
     }))
 }
 
@@ -354,37 +511,20 @@ fn style_import(req: &Request) -> Response {
         }));
     }
 
-    // 2. safetensors: a LoRA cannot become a style, but its header is readable and
-    //    saying what is in it is more useful than refusing blind.
-    if raw.len() > 8 && raw[0] == b'{' {
-        {
-            let len = u64::from_le_bytes(raw[..8].try_into().unwrap_or([0; 8])) as usize;
-            if len > 0 && 8 + len <= raw.len() {
-                let header = &raw[8..8 + len];
-                if let Ok(h) = serde_json::from_slice::<Value>(header) {
-                    let tensors = h.as_object().map(|o| o.len()).unwrap_or(0);
-                    let mut rank = None;
-                    let mut base = None;
-                    if let Some(o) = h.as_object() {
-                        base = o.get("__metadata__").and_then(|m| m["ss_base_model_version"].as_str().map(|s| s.to_string()));
-                        for (name, info) in o {
-                            if name.contains("lora") {
-                                if let Some(shape) = info["shape"].as_array() {
-                                    if shape.len() == 2 {
-                                        let r = shape[0].as_u64().unwrap_or(0).min(shape[1].as_u64().unwrap_or(0));
-                                        rank = Some(rank.map(|x: u64| x.min(r)).unwrap_or(r));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    return Response::ok(json!({
-                        "ok": true,
-                        "action": "lora",
-                        "lora": { "tensors": tensors, "rank": rank, "base_model": base },
-                    }));
-                }
-            }
+    // 2. safetensors: inspected by the adapter subsystem, which reports what it
+    //    can measure and what it cannot. It is not executed.
+    if raw.len() > 9 && raw[0] == b'{' {
+        if let Ok(report) = crate::adapters::inspect_json(&raw) {
+            return Response::ok(json!({
+                "ok": true,
+                "action": "lora",
+                "lora": {
+                    "tensors": report["tensors"].clone(),
+                    "rank": report["rank"].clone(),
+                    "base_model": report["architecture"]["base_model"].clone(),
+                },
+                "adapter": report,
+            }));
         }
     }
 
@@ -428,51 +568,18 @@ fn lora(req: &Request) -> Response {
     let Some(raw) = j["data"].as_str().and_then(|s| b64::decode(s).ok()) else {
         return Response::err(400, "data is not base64");
     };
-    if raw.len() < 9 || raw[0] != b'{' {
-        return Response::err(422, "not a safetensors file");
+    match crate::adapters::inspect_json(&raw) {
+        Ok(report) => Response::ok(json!({
+            "ok": true,
+            "name": name,
+            "tensors": report["tensors"].clone(),
+            "rank": report["rank"].clone(),
+            "tags": report["tags"].clone(),
+            "adapter": report,
+            "note": "inspected and recorded; a LoRA is not executed, and only its measurable properties are imported",
+        })),
+        Err(e) => Response::err(422, e),
     }
-    let len = u64::from_le_bytes(raw[..8].try_into().unwrap_or([0; 8])) as usize;
-    if len == 0 || 8 + len > raw.len() {
-        return Response::err(422, "safetensors header length is out of range");
-    }
-    let Ok(h) = serde_json::from_slice::<Value>(&raw[8..8 + len]) else {
-        return Response::err(422, "safetensors header is not JSON");
-    };
-    let mut tensors = 0usize;
-    let mut rank: Option<u64> = None;
-    let mut tags: Vec<String> = Vec::new();
-    if let Some(o) = h.as_object() {
-        for (k, v) in o {
-            if k == "__metadata__" {
-                if let Some(m) = v.as_object() {
-                    for key in ["ss_tag_frequency", "tags", "ss_output_name"] {
-                        if let Some(t) = m.get(key) {
-                            tags.push(format!("{key}={t}"));
-                        }
-                    }
-                }
-                continue;
-            }
-            tensors += 1;
-            if k.contains("lora") {
-                if let Some(shape) = v["shape"].as_array() {
-                    if shape.len() == 2 {
-                        let r = shape[0].as_u64().unwrap_or(0).min(shape[1].as_u64().unwrap_or(0));
-                        rank = Some(rank.map(|x: u64| x.min(r)).unwrap_or(r));
-                    }
-                }
-            }
-        }
-    }
-    let entry = json!({ "name": name, "tensors": tensors, "rank": rank, "tags": tags, "at": now_iso() });
-    Response::ok(json!({
-        "ok": true,
-        "tensors": tensors,
-        "rank": rank,
-        "tags": tags,
-        "record": entry,
-        "note": "header read and recorded; weights are not a style, so nothing was baked",
-    }))
 }
 
 // ------------------------------------------------------------------- social --

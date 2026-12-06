@@ -12,8 +12,8 @@ use crate::geom::Rect;
 use crate::prompt::Category;
 use crate::visual_graph::{child_region, Entity, VisualGraph};
 
-use super::evaluation::{score, PlanScore};
-use super::layout::{anchors, figure_region, head_region, torso_region, Anchor, Frame};
+use super::evaluation::PlanScore;
+use super::layout::{figure_region, head_region, torso_region, Anchor, Frame};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Placement {
@@ -41,9 +41,12 @@ pub struct CompositionPlan {
     pub occlusion: Vec<Occlusion>,
     /// Descending visual weight: the first entry is what the eye must land on.
     pub focal: Vec<String>,
+    /// How many layouts were evaluated before one was chosen.
     pub candidates: usize,
     pub chosen: usize,
     pub score: PlanScore,
+    /// The search that produced this plan, including every candidate it scored.
+    pub search: super::solver::SearchTrace,
     pub notes: Vec<String>,
 }
 
@@ -58,32 +61,38 @@ impl CompositionPlan {
 }
 
 pub fn plan(graph: &VisualGraph, frame: Frame) -> CompositionPlan {
-    let candidates = anchors(graph.framing);
-    let mut best: Option<(PlanScore, usize, Vec<Placement>)> = None;
-
-    for (i, anchor) in candidates.iter().enumerate() {
-        let placements = allocate(graph, frame, *anchor);
-        let s = score(graph, &placements);
-        let better = match &best {
-            None => true,
-            Some((b, _, _)) => s.total > b.total + 1e-6,
-        };
-        if better {
-            best = Some((s, i, placements));
-        }
-    }
-
-    let (score, chosen, placements) = match best {
+    let result = super::solver::search(graph, frame, |anchor| allocate_for(graph, frame, anchor));
+    let (mut placements, candidate, score, search) = match result {
         Some(v) => v,
-        None => (PlanScore::default(), 0, Vec::new()),
+        None => {
+            return CompositionPlan {
+                frame,
+                placements: Vec::new(),
+                occlusion: Vec::new(),
+                focal: focal_order(graph),
+                candidates: 0,
+                chosen: 0,
+                score: PlanScore::default(),
+                search: super::solver::SearchTrace {
+                    seeds: 0,
+                    evaluated: 0,
+                    objective: 0.0,
+                    steps: Vec::new(),
+                    focal: 0.0,
+                    negative_space: 0.0,
+                    depth: 0.0,
+                },
+                notes: vec!["no layout could be allocated".to_string()],
+            };
+        }
     };
+    super::solver::offset_figures(graph, &mut placements, candidate.y);
 
     let occlusion = occlusions(graph, &placements);
     let focal = focal_order(graph);
     let mut notes = vec![format!(
-        "{} candidate layout(s) evaluated; chose #{}",
-        candidates.len(),
-        chosen
+        "{} layout(s) evaluated by coordinate ascent from {} seed(s); objective {:.3}",
+        search.evaluated, search.seeds, search.objective
     )];
     if placements.len() < graph.entities.len() {
         notes.push(format!(
@@ -98,11 +107,16 @@ pub fn plan(graph: &VisualGraph, frame: Frame) -> CompositionPlan {
         placements,
         occlusion,
         focal,
-        candidates: candidates.len(),
-        chosen,
+        candidates: search.evaluated,
+        chosen: 0,
         score,
+        search,
         notes,
     }
+}
+
+pub fn allocate_for(graph: &VisualGraph, frame: Frame, anchor: Anchor) -> Vec<Placement> {
+    allocate(graph, frame, anchor)
 }
 
 fn allocate(graph: &VisualGraph, frame: Frame, anchor: Anchor) -> Vec<Placement> {
@@ -148,6 +162,21 @@ fn allocate(graph: &VisualGraph, frame: Frame, anchor: Anchor) -> Vec<Placement>
         });
     }
 
+    // Standalone objects share one band, so they must not all land on the
+    // anchor: each one gets a slot in a row across the band instead.
+    let env_id = graph.environment().map(|e| e.id.clone());
+    let roots: Vec<String> = graph
+        .entities
+        .iter()
+        .filter(|e| {
+            e.parent.is_none()
+                && !e.category.is_figure()
+                && Some(&e.id) != env_id.as_ref()
+        })
+        .map(|e| e.id.clone())
+        .collect();
+    let slots = roots.len().max(1) as f32;
+
     let mut pending: Vec<&Entity> = graph
         .entities
         .iter()
@@ -164,9 +193,19 @@ fn allocate(graph: &VisualGraph, frame: Frame, anchor: Anchor) -> Vec<Placement>
             // A parentless non-figure is a standalone object: it sits in the
             // subject band of the frame rather than being left unplaced.
             if parent.is_empty() {
+                let i = roots
+                    .iter()
+                    .position(|id| *id == e.id)
+                    .unwrap_or(0) as f32;
+                let step = (0.52 / slots).min(0.34 / aspect.max(0.2));
+                let cx = if slots <= 1.0 {
+                    anchor.x
+                } else {
+                    anchor.x + (i - (slots - 1.0) * 0.5) * step
+                };
                 let r = Rect::from_center(
-                    crate::geom::Vec2::new(anchor.x, 0.56),
-                    0.34 / aspect.max(0.2),
+                    crate::geom::Vec2::new(cx, 0.56),
+                    (0.9 * step).max(0.10),
                     0.30,
                 )
                 .confine();
@@ -270,6 +309,7 @@ fn focal_order(graph: &VisualGraph) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::composition::layout::anchors;
     use crate::prompt;
     use crate::visual_graph;
 
@@ -307,8 +347,13 @@ mod tests {
     fn the_planner_tests_several_layouts_and_records_which_it_kept() {
         let g = anime_girl();
         let p = plan(&g, Frame::new(832, 1216));
-        assert_eq!(p.candidates, 3);
-        assert!(p.chosen < p.candidates);
+        // Seeds are a floor, not the whole search: the ascent evaluates more.
+        assert!(
+            p.candidates > anchors(g.framing).len(),
+            "candidates {}",
+            p.candidates
+        );
+        assert_eq!(p.search.steps.len(), p.candidates);
         assert!(p.score.total > 0.0);
     }
 

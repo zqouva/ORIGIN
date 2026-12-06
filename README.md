@@ -1,125 +1,170 @@
 # ORIGIN
 
-A native, non-neural image-synthesis architecture, being rebuilt in stages.
+A native, non-neural image generator, built in the open from its own stages.
 
 No pretrained weights. No diffusion, no DiT, no neural inference, no gradient
-training. No 3-D scene. The image is constructed in image space from a semantic
-reading of the prompt.
+training. No 3-D scene and no camera. An image is **constructed** in image space
+from a semantic reading of the prompt: a structure is built first, appearance is
+painted onto it, and a revision loop tries to repair what its evaluators can
+name.
 
 The interface in `web/` is unchanged.
 
-## Where the project actually is
-
-The pipeline is a chain of typed stages. A stage exists only when its module
-exists, compiles, and has tests.
+## The pipeline
 
 ```
-PromptInput → SemanticIntent → VisualIntentGraph → CompositionPlan
-   → StructuralRepresentation → AppearanceRepresentation
-   → CandidateImage → EvaluationReport → RefinedCandidate → RasterOutput
+description
+  → SemanticIntent        prompt/        words → subjects, properties, relations
+  → VisualGraph           visual_graph/  entities, links, checkable constraints
+  → CompositionPlan       composition/   regions, z-order, focal order, trace
+  → Structure             synthesis/structure/   swept-spine parts in a tree
+  → Painted               synthesis/appearance/  shading, line, texture
+  → Refined               synthesis/refinement/  seven evaluators, revision, history
+  → PNG                   image/         encode
 ```
 
-| stage | type | module | status |
+`synthesis/pipeline.rs` is the only module that decides that order. Everything
+else is called by it and returns a value.
+
+| stage | type | module | evidence |
 |---|---|---|---|
-| prompt | `prompt::SemanticIntent` | `src/prompt/` | built, tested |
-| visual graph | `visual_graph::VisualGraph` | `src/visual_graph/` | built, tested |
-| composition | `composition::CompositionPlan` | `src/composition/` | built, tested |
-| structure | `synthesis::structure` | — | not built |
-| appearance | `synthesis::appearance` | — | not built |
-| refinement | `synthesis::refinement` | — | not built |
-| raster | `raster::Canvas` | `src/raster/` | buffers built; composite not built |
+| prompt | `prompt::SemanticIntent` | `src/prompt/` | 30 unit tests, `unplaced` words reported |
+| visual graph | `visual_graph::VisualGraph` | `src/visual_graph/` | validator rejects cycles, dangling constraints |
+| composition | `composition::CompositionPlan` | `src/composition/` | 13 tests, seeded coordinate ascent with a step trace |
+| structure | `synthesis::structure::Structure` | `src/synthesis/structure/` | 31 tests; anatomy, branching, massing, vessels |
+| appearance | `synthesis::style::Painted` | `src/synthesis/appearance/` | 38 tests; shading, line, texture |
+| refinement | `synthesis::refinement::RefinementReport` | `src/synthesis/refinement/` | 21 tests; 7 evaluators, accepted-only-on-improvement |
+| geometry | `synthesis::geometry` | `src/synthesis/geometry/` | curves, fields, transforms, intersections, boundaries |
+| knowledge | `knowledge::Store` | `src/knowledge/` | 23 tests; attempts, abstractions, versions, rollback |
+| adapters | `adapters::AdapterReport` | `src/adapters/` | 29 tests; Safetensors/LoRA inspection, never execution |
 
-`POST /api/intent` returns the first three stages for any prompt, including the
-validator's findings and the ranking of the layouts the planner rejected. That
-route is the evidence: the architecture's own intermediate representations, not
-a description of them.
+## Structure is one representation, not a library of objects
+
+A part is a **generalised cylinder**: a `Polyline` spine in arc length, a left
+and right half-width at every vertex, two cap roundness values, and optional
+deformations (`bend`, `taper`, `wave`, `bulge`, `flatten`). A part attaches to a
+fraction of its parent's spine with an offset and a turn, so a limb follows the
+parent when the parent bends. The silhouette is a smooth union of those fields
+(`Shape::sdf`), and the line layer strokes their outlines.
+
+Nothing in that representation knows what a "girl" is. What decides anatomy is a
+**morphology grammar** chosen from semantic features — biped, quadruped,
+branching, massing, vessel, scenery, generic — and each grammar is one procedure
+over the same parts.
+
+Structure never reads a palette, a style word, or a colour. The benchmark asserts
+this: restyling a prompt leaves every part id and shape identical (F3).
+
+## Refinement
+
+`refinement::refine` paints the frame, runs seven evaluators (appearance,
+composition, geometric, semantic, silhouette, structural, style), takes the worst
+violation **that names a knob**, applies that knob, rebuilds, repaints, and keeps
+the result only on a strict improvement of the weighted total. Rejected attempts
+stay in the history with the score that rejected them.
+
+A frame is `passed` only when no evaluator reports a hard violation (severity
+≥ 0.8). The benchmark fails the build if `passed` is ever true with a hard
+violation open (F5).
+
+The totals are **ordering signals**: they compare one candidate with another, not
+one image with good art.
+
+## Endpoints
 
 ```sh
-curl -s localhost:8080/api/intent \
-  -H 'content-type: application/json' \
-  -d '{"prompt":"brown-skinned anime girl, long hair in a high ponytail, large red bow, city street at dusk, dynamic pose"}'
+POST /api/generate   {"description": "...", "width": 640, "height": 480,
+                      "seed": 1, "rounds": 3, "look": {}}
+   → engine, png (base64), intent, graph, plan, structure, grammars, appearance,
+     refinement (scores, violations, resolved, attempts), knowledge
+
+POST /api/intent     {"prompt": "..."}
+   → the same front half without pixels: graph, validation, plan, structure
+
+GET  /api/knowledge  → attempts, promoted abstractions, versions, verification
+
+POST /api/lora       {"name": "...", "data": "<base64 safetensors>"}
+   → the adapter report: tensors, ranks, LoRA pairs, unrecoverable properties
 ```
 
-## Why the previous renderer was not the answer
+`/api/generate` returns `engine: "origin.synthesis/1"`. Nothing in it runs a
+network.
 
-`src/render/mod.rs` composed a frame by looking up a **template per subject
-word** and stamping fixed ellipses at fixed coordinates
-(`build_parts`, currently lines 596–744), then shading them as height fields.
-A prompt could choose a template; it could not describe a subject it did not
-already have, and no property of a prompt changed the structure of the drawing
-in more than a numeric nudge.
+## The benchmark
 
-Then `src/render/mat2d.rs` added materials — ceramic, wood, skin, hair, fabric,
-metal — with bump normals, contact occlusion, GGX-shaped highlights, bloom and
-depth of field. That is a *shading* subsystem. Shading a fixed ellipse better
-does not make an image generator; it makes a better-looking ellipse. It is
-scheduled for deletion, not defended.
+```sh
+cd origin
+cargo test --test benchmark -- --nocapture
+```
 
-## The pipeline, stage by stage
+Ten prompts, 640×480, three refinement rounds, PNGs written to
+`../renders/bench/`. The suite checks F1–F6 and reports F7 (time) and F8
+(coverage). Measured on this machine, debug build:
 
-**prompt** — `tags::read` binds each property word to the nearest noun in its
-clause, so `long hair in a high ponytail with a large red bow` yields three
-separate bindings rather than five properties on one subject. `relations`
-reads prepositions and verbs into typed relations, and a preposition points at
-the *head* of its noun phrase (`in a city street` names the street).
-`normalize` collapses to one value per key and **records contradictions**.
-Words the lexicon does not know are reported as `unplaced`; coverage is computed
-from them, never asserted.
+```
+prompt       parts   score start ->  end  state     time       coverage  grammar
+girl            32    0.677 -> 0.677     pass   4694 ms  0.399  biped(character)+massing(street)
+mug              8    0.754 -> 0.754     pass   1128 ms  0.048  vessel(mug)+massing(table)
+tree            31    0.603 -> 0.603     open   3367 ms  0.604  scenery(field)+branching(tree)
+tower            8    0.658 -> 0.658     pass   1051 ms  0.025  massing(tower)
+cat             10    0.820 -> 0.820     pass   1576 ms  0.047  quadruped(creature)
+house            8    0.658 -> 0.658     pass   1110 ms  0.025  massing(house)
+vase             8    0.754 -> 0.754     pass   1133 ms  0.048  vessel(vase)+massing(table)
+two_figures     34    0.820 -> 0.820     pass   2144 ms  0.079  biped(character)
+field            4    0.679 -> 0.679     pass   3203 ms  0.600  scenery(field)
+portrait        20    0.820 -> 0.820     pass   1513 ms  0.063  biped(character)
+```
 
-**visual_graph** — entities, typed links, and checkable constraints, each with
-the clause or rule that produced it. The graph adds the anatomy the prompt
-implies (a figure always has a head and a torso, because a bow has to attach to
-something) and marks it `implied`. `validate` rejects a graph structurally —
-dangling constraints, parent cycles, self-parents — without rendering anything.
+Nine of ten frames pass on the first evaluation, so the revision loop is only
+exercised by the tenth — and there it rejected all three attempts, because the
+knobs its violations name do not move the score it measures. That is a measured
+gap in the loop, not a success; it is item 6 in the report's limitation list.
 
-**composition** — placements in image space, a coverage order, and a ranked
-focal list. The planner generates three candidate layouts, scores each on four
-separately reported criteria, and keeps the best. No camera, no perspective
-matrix.
+## Knowledge
 
-## What is scheduled for removal, and when
+`knowledge::Store` persists attempts (`feature_key`, knobs, scores, verdict,
+duration), promotes a knob set to a version only when the measured total
+improved, and can roll back. Retrieval seeds the first knob set for a similar
+prompt; it never decides the result. Every promoted version carries the evidence
+that promoted it.
 
-| file | reason | when |
-|---|---|---|
-| `src/render/mat2d.rs` | a shader collection, not an image architecture | stage 3, in the same change that points `/api/generate` at structure synthesis |
-| `src/render/mod.rs` `build_parts`/`compose_frame`/`judge` | per-word ellipse templates; a global rubric with invented weights | stage 3 |
-| `src/ctt/` | an unrelated interpreter with its own rasteriser; no stage of this architecture calls it | **removed** (recoverable at the checkpoint tag) |
+## Adapters
 
-`stylize` and `expand` in `src/render/mod.rs` operate on an image they are given
-rather than generating one, so they are appearance operators and move into
-`synthesis/appearance/` when that stage exists.
-
-## Honest limitations
-
-* No image is produced by the new pipeline yet. `/api/generate` still serves the
-  old renderer and says so (`engine: "renderer"`); `/api/intent` produces no
-  pixels and says so.
-* The lexicon is a hand-written table of ~85 nouns and ~150 property words. A
-  prompt outside it degrades to `unplaced` words, and the coverage number in the
-  response falls — that is the measurement, not a failure mode to hide.
-* The proportional grammar in `visual_graph::child_region` is a placeholder: it
-  knows where a ponytail and a bow sit relative to a head, and nothing about
-  anatomy, cloth or pose. It is measured by how often the constraints it
-  generates are unsatisfiable, and replaced at stage 6.
-* Quality comparable to a trained diffusion model is **not** claimed and is not
-  currently reachable by this code. That is the research target, not a result.
-
-## The reasoning substrate
-
-`src/l0`–`src/l4` and `src/g` predate the image work and are retained as the
-project's reasoning and persistence layer: a typed term language with a
-fuel-bounded evaluator, an append-only hash-chained ledger that every claim and
-published record is written to, a behavioural quotient over observations, and a
-k-means encoder fitted on this install's own frames. There are no pretrained
-weights anywhere in the tree and no path from an observation to an axiom.
+`adapters::inspect` reads a Safetensors file out of the HTTP service: header
+sizes, dtypes, shapes, LoRA `down`/`up` pairs, rank consistency, alpha, training
+metadata, and an architecture fingerprint. It reports what it **cannot** recover
+(the base checkpoint, the optimizer, the caption distribution, the sampling
+schedule). A LoRA is not executed and no response says it was.
 
 ## Run
 
 ```sh
 cd origin
-cargo test              # 55 unit + 7 requirement tests
-cargo run --release     # http://127.0.0.1:8080
+cargo test                  # 234 unit + 7 requirement + 3 benchmark tests
+cargo run --release         # http://127.0.0.1:8080
 ```
 
-`ORIGIN_PORT`, `ORIGIN_STATE` (default `./state`) and `ORIGIN_WEB` are read at
-startup. The first account created on a fresh install is the owner.
+`ORIGIN_PORT`, `ORIGIN_STATE` (default `./state`), `ORIGIN_WEB`. The first
+account created on a fresh install is the owner.
+
+## Honest limitations
+
+1. **This is not diffusion quality and does not claim to be.** The images read
+   as flat vector construction: a figure with the right parts in the right
+   places, not a convincing illustration. Reaching diffusion quality needs
+   data, weights and compute, and there is no path to it from this code alone.
+2. **The noun→grammar table is authored prior knowledge.** `morphology()` maps
+   words to grammars by hand. It should be learned from measured results; today
+   it is a table, and the table is where "a street is a building mass" lives.
+3. **The lexicon is small** (~90 nouns, ~200 property words). Anything outside it
+   becomes `unplaced` and the coverage number in the response falls.
+4. **Poses are shared across instances.** `count > 1` replicates one construction
+   with an offset; there is no per-instance pose variation.
+5. **Foliage, cloth folds and facial features are thin.** Branches taper to bare
+   twigs; there is no leaf mass, no cloth simulation, and eyes are two marks.
+6. **The revision loop is exercised by one prompt in ten**, and there it fails to
+   improve. Its knobs were written for the figure grammar first.
+7. **A LoRA cannot be converted to ORIGIN.** Its effect is a function on a
+   different parameter space. The adapter measures it; nothing pretends to run
+   it.
+8. **Timings in the table are a debug build.** Release is roughly 3–5× faster.

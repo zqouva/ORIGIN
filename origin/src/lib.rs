@@ -25,10 +25,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+pub mod adapters;
 pub mod composition;
 pub mod g;
 pub mod geom;
 pub mod image;
+pub mod knowledge;
 pub mod l0;
 pub mod l1;
 pub mod l2;
@@ -40,6 +42,7 @@ pub mod raster;
 pub mod render;
 pub mod service;
 pub mod state;
+pub mod synthesis;
 pub mod util;
 pub mod visual_graph;
 
