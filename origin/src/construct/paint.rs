@@ -135,6 +135,8 @@ pub fn named(word: &str) -> Option<Rgb> {
         "blue" => Rgb::hex("#3d5f9b"),
         "navy" => Rgb::hex("#22304f"),
         "teal" => Rgb::hex("#2f7a7d"),
+        "turquoise" => Rgb::hex("#35c4b5"),
+        "cyan" => Rgb::hex("#3fb6c9"),
         "purple" | "violet" => Rgb::hex("#6a4a86"),
         "grey" | "gray" | "silver" => Rgb::hex("#9a9aa0"),
         "brown" => Rgb::hex("#7a4a2c"),

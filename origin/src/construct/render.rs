@@ -210,7 +210,15 @@ fn fill(
                 let py = (y as f32) / s;
                 for col in xa..=xb {
                     let pt = Pt::new((col as f32 + 0.5) / s, py);
-                    let c = paint.sample(pt, b);
+                    let mut c = paint.sample(pt, b);
+                    // Deterministic directional painterly pigment variation
+                    let u = (pt.x * 0.19 + pt.y * 0.07).sin() * (pt.x * 0.05 - pt.y * 0.23).cos();
+                    let grain = u * 0.035;
+                    c = Rgb::new(
+                        (c.r + grain).clamp(0.0, 1.0),
+                        (c.g + grain * 0.9).clamp(0.0, 1.0),
+                        (c.b + grain * 0.8).clamp(0.0, 1.0),
+                    );
                     let i = ((row as usize) * sw + col as usize) * 3;
                     let a = paint.alpha;
                     px[i] = px[i] * (1.0 - a) + c.r * a;

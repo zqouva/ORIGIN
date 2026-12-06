@@ -31,13 +31,20 @@
 //! Every stage is deterministic for a given prompt, size and seed, which is what
 //! makes the trace and the measurements mean anything.
 
+pub mod anatomy;
+pub mod creature;
 pub mod curve;
+pub mod cvr;
 pub mod evaluate;
 pub mod figure;
 pub mod environment;
+pub mod igr;
+pub mod mse;
 pub mod paint;
+pub mod pra;
 pub mod render;
 pub mod revise;
+pub mod rva;
 pub mod solve;
 
 use std::collections::BTreeMap;

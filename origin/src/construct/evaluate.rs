@@ -204,18 +204,76 @@ pub fn evaluate(
         ));
 
         // Anatomical completeness, counted from roles rather than assumed.
-        let arms = scene.role_count("figure.arm.upper");
-        let legs = scene.role_count("figure.leg");
-        let eyes = scene.role_count("figure.eye");
-        requirements.push(req(
-            &format!("anatomy/{g}/limbs"),
-            "structure",
-            arms == 2 && legs == 2 && eyes == 2,
-            (arms + legs + eyes) as f32,
-            "2 arms, 2 legs, 2 eyes",
-            format!("{arms} upper arms, {legs} legs, {eyes} eyes"),
-            "figure.anatomy/1",
-        ));
+        // Body-plan specific: a quadruped is checked as a quadruped (4 legs,
+        // head forward of the body), not failed for lacking biped arms.
+        if subject.category == Category::Creature {
+            let legs = scene.role_count("creature.leg");
+            let eyes = scene.role_count("creature.eye");
+            requirements.push(req(
+                &format!("anatomy/{g}/limbs"),
+                "structure",
+                legs == 4 && eyes >= 1,
+                (legs + eyes) as f32,
+                "4 legs and a visible eye (quadruped plan)",
+                format!("{legs} legs, {eyes} eyes"),
+                "creature.quadruped/1",
+            ));
+            if let (Some(head), Some(body)) = (
+                scene.role_bounds("creature.head"),
+                scene.role_bounds("creature.body"),
+            ) {
+                requirements.push(req(
+                    &format!("anatomy/{g}/head-forward"),
+                    "structure",
+                    head.center().x > body.center().x + body.w() * 0.15,
+                    head.center().x - body.center().x,
+                    "the head is at the front of the body",
+                    format!(
+                        "head centre {:.0} px, body centre {:.0} px",
+                        head.center().x,
+                        body.center().x
+                    ),
+                    "creature.quadruped/1",
+                ));
+            }
+            let noun_l = subject.noun.to_ascii_lowercase();
+            if noun_l.contains("tiger") || noun_l.contains("cat") || noun_l.contains("lion") {
+                let marks = scene.role_count("creature.marking");
+                requirements.push(req(
+                    &format!("anatomy/{g}/markings"),
+                    "appearance",
+                    marks >= 3,
+                    marks as f32,
+                    "species markings are constructed",
+                    format!("{marks} marking surfaces"),
+                    "creature.marking/1",
+                ));
+            }
+        } else {
+            let arms = scene.role_count("figure.arm.upper");
+            let legs = scene.role_count("figure.leg");
+            let eyes = scene.role_count("figure.eye");
+            requirements.push(req(
+                &format!("anatomy/{g}/limbs"),
+                "structure",
+                arms == 2 && legs == 2 && eyes == 2,
+                (arms + legs + eyes) as f32,
+                "2 arms, 2 legs, 2 eyes",
+                format!("{arms} upper arms, {legs} legs, {eyes} eyes"),
+                "figure.anatomy/1",
+            ));
+            let hands = scene.role_count("figure.hand");
+            let shoes = scene.role_count("figure.shoe");
+            requirements.push(req(
+                &format!("anatomy/{g}/hands-feet"),
+                "structure",
+                hands == 2 && shoes == 2,
+                (hands + shoes) as f32,
+                "2 hands and 2 feet (contours, not limb endpoints)",
+                format!("{hands} hands, {shoes} feet"),
+                "figure.anatomy/1",
+            ));
+        }
         if let (Some(a), Some(b)) = (
             scene.role_bounds("figure.arm.upper"),
             scene.group_bounds(g),
@@ -364,8 +422,11 @@ pub fn evaluate(
         // Garment: covers the torso, does not reach the skull, moves with the
         // body because it is built over it.
         if let Some(garment) = subject.of(Category::Garment).first() {
+            // The shell role is garment.shell for every cut; garment.shirt is
+            // accepted as a legacy fallback.
+            let shell_of = |role: &str| surface(scene, role).map(|s| &s.path);
             if let (Some(shirt), Some(torso)) = (
-                surface(scene, "garment.shirt").map(|s| &s.path),
+                shell_of("garment.shell").or_else(|| shell_of("garment.shirt")),
                 surface(scene, "figure.torso").map(|s| &s.path),
             ) {
                 let cover = coverage_of(shirt, torso, 14);
@@ -395,7 +456,7 @@ pub fn evaluate(
                     .get(&AttrKey::Color)
                     .and_then(|a| named(&a.value))
                 {
-                    if let Some(s) = surface(scene, "garment.shirt") {
+                    if let Some(s) = surface(scene, "garment.shell").or_else(|| surface(scene, "garment.shirt")) {
                         let (ok, d, by) = colour_ok(s.paint.fill, want);
                         requirements.push(req(
                             &format!("garment/{g}/colour"),
@@ -459,6 +520,37 @@ pub fn evaluate(
                         ));
                     }
                 }
+            } else if acc.noun.to_ascii_lowercase().contains("umbrella") {
+                // Presence is counted from surfaces; translucency is read from
+                // the canopy paint that was actually emitted.
+                let canopy = surface(scene, "umbrella.canopy");
+                let ribs = scene.role_count("umbrella.rib");
+                let translucent = acc
+                    .attributes
+                    .get(&AttrKey::Material)
+                    .map(|a| {
+                        let v = a.value.to_ascii_lowercase();
+                        v.contains("translucent") || v.contains("transparent") || v.contains("sheer")
+                    })
+                    .unwrap_or(false);
+                let alpha = canopy.map(|s| s.paint.alpha).unwrap_or(1.0);
+                let alpha_ok = if translucent { alpha < 0.70 } else { alpha >= 0.70 };
+                requirements.push(req(
+                    &format!("accessory/{g}/umbrella"),
+                    "presence",
+                    canopy.is_some() && ribs >= 3 && alpha_ok,
+                    ribs as f32,
+                    if translucent {
+                        "a translucent umbrella canopy with ribs"
+                    } else {
+                        "an umbrella canopy with ribs"
+                    },
+                    format!(
+                        "{} canopy, {ribs} ribs, paint alpha {alpha:.2}",
+                        if canopy.is_some() { "a" } else { "no" }
+                    ),
+                    &format!("accessory '{}'", acc.noun),
+                ));
             }
         }
     }
