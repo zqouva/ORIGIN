@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 
 use super::curve::{Affine, Path, Pt};
+use super::mse::{BristleBrush, PigmentKM, WetField};
 use super::paint::{Form, Paint, Rgb};
 use super::Scene;
 
@@ -80,6 +81,9 @@ pub fn render(scene: &Scene) -> Raster {
         p[2] = scene.background.b;
     }
     let mut coverage: BTreeMap<String, f32> = BTreeMap::new();
+    let mut wet = WetField::new(sw, sh);
+    let mut mse_canvas = crate::raster::Canvas::new(sw, sh);
+    let brush = BristleBrush::default();
     let mut order: Vec<usize> = (0..scene.surfaces.len()).collect();
     order.sort_by_key(|i| scene.surfaces[*i].layer);
 
@@ -104,6 +108,17 @@ pub fn render(scene: &Scene) -> Raster {
             fill(&mut px, sw, sh, &shadow, &paint, ss, &mut coverage, "shadow");
         }
         fill(&mut px, sw, sh, &s.path, &s.paint, ss, &mut coverage, &s.role);
+        // MSE painterly pass: deposit OU-perturbed bristle strokes along major contours
+        if s.role.starts_with("creature.") || s.role.starts_with("figure.") || s.role.starts_with("garment.") || s.role.starts_with("hair.") {
+            let lines = s.path.polylines();
+            if let Some(poly) = lines.first() {
+                if poly.len() >= 2 {
+                    let scaled: Vec<Pt> = poly.iter().map(|p| Pt::new(p.x * ss as f32, p.y * ss as f32)).collect();
+                    let pig = PigmentKM::from_albedo([s.paint.fill.r, s.paint.fill.g, s.paint.fill.b], s.paint.alpha);
+                    brush.deposit_stroke(&mut mse_canvas, &mut wet, &scaled, pig, (i as u64).wrapping_add(1));
+                }
+            }
+        }
         if let Some(o) = s.paint.outline {
             let ring = s.path.stroke(o.width);
             let paint = Paint {
@@ -114,6 +129,20 @@ pub fn render(scene: &Scene) -> Raster {
                 outline: None,
             };
             fill(&mut px, sw, sh, &ring, &paint, ss, &mut coverage, "ink");
+        }
+    }
+
+    wet.diffuse_step(0.12, 0.03, 0.25, 0.15);
+    // Blend subtle MSE pigment accumulation into the supersampled buffer
+    for idx in 0..(sw * sh) {
+        let ma = mse_canvas.alpha[idx];
+        if ma > 0.01 {
+            let mc = mse_canvas.linear[idx];
+            let p = idx * 3;
+            let blend = (ma * 0.22).clamp(0.0, 0.35);
+            px[p] = px[p] * (1.0 - blend) + mc[0] * blend;
+            px[p + 1] = px[p + 1] * (1.0 - blend) + mc[1] * blend;
+            px[p + 2] = px[p + 2] * (1.0 - blend) + mc[2] * blend;
         }
     }
 
