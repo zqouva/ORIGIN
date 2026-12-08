@@ -92,7 +92,7 @@ fn compose(
     h: usize,
 ) -> Draft {
     let mut scene = Scene::new(w, h);
-    let _layout = super::igr::solve_layout(graph, 8);
+    let layout = super::igr::solve_layout(graph, 8);
     let env = Env::from_intent(intent);
     let mut parts = environment::build(&mut scene, &env);
     let mut notes: Vec<String> = Vec::new();
@@ -115,7 +115,17 @@ fn compose(
             * c.size
             * if count > 1.0 { 0.84 } else { 1.0 };
         let spread = w as f32 * 0.26;
-        let cx = if let Some(r) = layout.regions.get(&subject.id) {
+        // A region the graph places is a normalised frame, so it is only an
+        // improvement over the default spread when it actually moves the
+        // subject off the default column; an unconstrained entity keeps its
+        // hint at the frame centre, which would otherwise stack every figure
+        // on top of the centred one.
+        let placed = layout
+            .regions
+            .get(&subject.id)
+            .copied()
+            .filter(|r| (r.x + r.w * 0.5 - 0.5).abs() > 0.01 || count > 1.0);
+        let cx = if let Some(r) = placed {
             (r.x + r.w * 0.5) * w as f32
         } else if count <= 1.0 {
             w as f32 * 0.46

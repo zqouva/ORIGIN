@@ -217,10 +217,10 @@ pub fn build(scene: &mut Scene, spec: FigureSpec) -> FigureTrace {
         .unwrap_or(false);
 
     // An umbrella accessory is constructed geometry with its own translucency
-    // property, not an ignored noun (see draw_umbrella).
-    let umbrella_part = spec
-        .subject
-        .of(Category::Accessory)
+    // property, not an ignored noun (see draw_umbrella). The accessories are
+    // bound to a local so the found part outlives the lookup it came from.
+    let accessories = spec.subject.of(Category::Accessory);
+    let umbrella_part = accessories
         .iter()
         .find(|c| c.noun.to_ascii_lowercase().contains("umbrella"));
     let umbrella = umbrella_part.map(|c| {
