@@ -1,19 +1,9 @@
-//! L0 — the substrate.
-//!
-//! Seven modules, one invariant each:
-//!
-//! | module   | invariant                                                        |
-//! |----------|------------------------------------------------------------------|
-//! | `term`   | two terms are equal iff their structures are equal                |
-//! | `check`  | nothing untyped or unguarded reaches the evaluator                |
-//! | `eval`   | evaluation is pure, deterministic and fuel-bounded                |
-//! | `index`  | a lookalike is found only if it *is* the same object              |
-//! | `search` | a program in bound is never missed because of generation order    |
-//! | `ledger` | a record that was written cannot be changed without detection     |
-//! | `trace`  | every statement carries the kind of its origin                    |
-//!
-//! Nothing above L0 is allowed to produce a value that L0 cannot represent.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l0/mod module
+// @purpose: core implementation for l0/mod
+// @timestamp: 2026-12-08
 
+// [`l0/mod`]
 pub mod check;
 pub mod eval;
 pub mod index;

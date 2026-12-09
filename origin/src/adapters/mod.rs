@@ -1,21 +1,9 @@
-//! Adapters: reading externally supplied visual knowledge without becoming it.
-//!
-//! ORIGIN's native engine is not a neural network, so a LoRA or a diffusion
-//! checkpoint cannot be *executed* here. That does not make the file useless: it
-//! can be parsed, identified, described and filed with provenance, and the parts
-//! that cannot be recovered can be stated precisely.
-//!
-//! ```text
-//!   safetensors   typed tensors, validated byte ranges          (the container)
-//!   lora          down/up pairs, rank, alpha, target modules    (the decomposition)
-//!   fingerprint   architecture family from tensor-name evidence (the source)
-//!   descriptor    measurements ORIGIN can use, plus what it cannot
-//!   report        one JSON body with provenance and limitations
-//! ```
-//!
-//! The boundary is the point. No part of this module writes into the renderer, and
-//! nothing here claims that an imported adapter's *look* has been reproduced.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: adapters/mod module
+// @purpose: core implementation for adapters/mod
+// @timestamp: 2026-12-08
 
+// [`adapters/mod`]
 pub mod descriptor;
 pub mod fingerprint;
 pub mod lora;

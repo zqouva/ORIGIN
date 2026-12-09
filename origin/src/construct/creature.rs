@@ -1,18 +1,9 @@
-//! The quadruped abstraction: one body plan, parameterised by species.
-//!
-//! This replaces the previous routing in which every creature noun was sent
-//! to the biped figure builder and drawn as a standing humanoid (see
-//! `docs/AUDIT.md` D1). The construction is a skeleton — spine, neck, skull,
-//! four legs with species-typical joints, tail — plus width profiles from
-//! `anatomy`, the same mechanism the biped uses. Species is a parameter set
-//! (proportions, ear shape, tail profile, mane/antlers, markings), not a
-//! separate drawing per noun: a tiger and a dog share the skeleton and differ
-//! in profiles, ears, tail and surface markings.
-//!
-//! Local units: x along the body (0 at the rear, head at +x, profile view
-//! facing right), y down, ground at y = 2.62. Provenance
-//! `creature.quadruped/1`. Developer-authored priors, not learned anatomy.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/creature module
+// @purpose: core implementation for construct/creature
+// @timestamp: 2026-12-08
 
+// [`construct/creature`]
 use crate::prompt::{AttrKey, Subject};
 
 use super::anatomy::{limb_outline, profile};

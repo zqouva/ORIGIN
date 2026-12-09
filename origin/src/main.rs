@@ -1,9 +1,9 @@
-//! `origind` — the ORIGIN service.
-//!
-//! Generation 0 of the service layer is the thinnest thing that can carry the
-//! substrate: one HTTP listener, one router, no async runtime. Everything the
-//! router exposes has to be expressible in `origin::l0`.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: main module
+// @purpose: core implementation for main
+// @timestamp: 2026-12-08
 
+// [`main`]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {

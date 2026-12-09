@@ -1,11 +1,9 @@
-//! L0.1 — structural terms.
-//!
-//! ORIGIN's substrate is a small typed term language. Terms are the only thing
-//! the machines below L4 are allowed to manipulate: no strings, no keys, no
-//! embeddings. A term is a value; two terms that print the same are the same
-//! term (this is what makes the index in `index.rs` and the quotient in
-//! `search.rs` sound).
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l0/term module
+// @purpose: core implementation for l0/term
+// @timestamp: 2026-12-08
 
+// [`l0/term`]
 use std::fmt;
 
 /// Types of the L0 fragment. Arrow is right-associative.

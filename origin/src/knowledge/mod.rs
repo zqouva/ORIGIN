@@ -1,28 +1,9 @@
-//! Acquired visual knowledge: provenance, versions, experiments, rollback.
-//!
-//! This is the part of ORIGIN that is allowed to get better at building images
-//! without anyone editing the construction code. It records:
-//!
-//! * **attempts** — every generation, with its knob vector, evaluator scores,
-//!   violations and whether it was accepted;
-//! * **abstractions** — the knob vectors that produced a good frame for a feature
-//!   class, versioned;
-//! * **experiments** — a hypothesis about one change, its measured outcome, and
-//!   the written reason it was retained or rejected.
-//!
-//! Two rules keep this from becoming an unsupervised self-modifier:
-//!
-//! 1. **Retrieval seeds, it does not decide.** `Store::seed` returns knobs the
-//!    construction may *start* from. A frame still has to pass the evaluators in
-//!    the current run; a remembered abstraction never marks a frame successful.
-//! 2. **Nothing is overwritten.** Promotions append a version, rollbacks append a
-//!    pointer to an older version, and every record is chained to the one before
-//!    it by digest. A damaged record is skipped and counted, never repaired.
-//!
-//! Persistence is a single append-only JSONL file (`knowledge.jsonl`) in the
-//! directory the caller supplies. There is no background writer, no network and
-//! no format that needs a migration to read.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: knowledge/mod module
+// @purpose: core implementation for knowledge/mod
+// @timestamp: 2026-12-08
 
+// [`knowledge/mod`]
 pub mod abstraction;
 pub mod experiment;
 pub mod provenance;

@@ -1,11 +1,9 @@
-//! The grounding plane.
-//!
-//! A small encoder, trained from scratch on whatever frames this install has
-//! seen, that turns a patch into a symbol. Its outputs are recorded with
-//! `Provenance::Observed`: they are statements about the encoder's response, not
-//! about the world. There are no pretrained weights anywhere in this file and
-//! there is no path by which an observation can become an axiom.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: g/mod module
+// @purpose: core implementation for g/mod
+// @timestamp: 2026-12-08
 
+// [`g/mod`]
 use serde::{Deserialize, Serialize};
 
 use crate::image::{to_lab, Rgb};

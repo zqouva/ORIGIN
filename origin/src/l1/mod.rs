@@ -1,10 +1,9 @@
-//! L1 — the discovered-object vocabulary.
-//!
-//! L1 does not introduce new representations. It answers one question about
-//! observations: *which of these symbols behave the same?* Two inputs are one
-//! state if no trace separates them. That quotient is the first object the
-//! system can be said to have discovered rather than been given.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l1/mod module
+// @purpose: core implementation for l1/mod
+// @timestamp: 2026-12-08
 
+// [`l1/mod`]
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

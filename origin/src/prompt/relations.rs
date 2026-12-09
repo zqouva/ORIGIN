@@ -1,20 +1,9 @@
-//! Relations between nouns: what is attached to what, held by whom, inside what.
-//!
-//! The rules are keyed on prepositions and verbs, and on the *category* of the
-//! noun the phrase points at. `in a high ponytail` is an attachment because a
-//! ponytail is hair; `in a city street` is containment because a street is an
-//! environment. One rule, two meanings, decided by the lexicon.
-//!
-//! Two details that make the rules work on real prompts:
-//!
-//! * A preposition points at the **head** of its noun phrase, not at the first
-//!   noun it meets. `in a city street` names the street, not the city, so the
-//!   span after the preposition is read up to the next preposition or
-//!   conjunction and its last noun is the head.
-//! * A clause with no relation word and no figure — `large red bow` — rides on
-//!   the last thing mentioned. Prompts are written with commas between an object
-//!   and its accessory, and requiring a preposition would lose every such case.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: prompt/relations module
+// @purpose: core implementation for prompt/relations
+// @timestamp: 2026-12-08
 
+// [`prompt/relations`]
 use serde::{Deserialize, Serialize};
 
 use super::parse::Clause;

@@ -1,12 +1,9 @@
-//! Typed links between entities.
-//!
-//! The direction of a link is part of its meaning, and it is not the same for
-//! every link: for `Part`, `RidesOn`, `Holds`, `Wears`, `Contains` and `Inside`
-//! the first entity is the dependent and the second the host; for `Occludes`,
-//! `LayerOver` and `Separated` the first entity is the one in front or the one
-//! that must stay clear. Writing that down once here is cheaper than every later
-//! stage guessing.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: visual_graph/relationship module
+// @purpose: core implementation for visual_graph/relationship
+// @timestamp: 2026-12-08
 
+// [`visual_graph/relationship`]
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

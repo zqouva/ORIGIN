@@ -1,19 +1,9 @@
-//! Visual intent graph.
-//!
-//! The graph is the contract between *what the prompt meant* and *what the image
-//! must contain*. It is not a scene, not a list of materials, and not a set of
-//! drawing instructions. It is a hierarchy of entities with three things the
-//! later stages cannot invent for themselves:
-//!
-//! * **containment** — a bow is a part of a ponytail, which is a part of hair,
-//!   which is a part of a head. Move the head and everything below it moves.
-//! * **depth** — the total order that decides what covers what.
-//! * **constraints** — the properties the finished image must satisfy, each
-//!   traceable to the clause that produced it.
-//!
-//! Everything here is serialisable, and `validation` can reject a graph without
-//! an image ever being rendered, which is what makes this stage testable.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: visual_graph/mod module
+// @purpose: core implementation for visual_graph/mod
+// @timestamp: 2026-12-08
 
+// [`visual_graph/mod`]
 pub mod constraints;
 pub mod entity;
 pub mod relationship;

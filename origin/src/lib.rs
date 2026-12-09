@@ -1,25 +1,9 @@
-//! ORIGIN — a reasoning substrate.
-//!
-//! Generations are layers, not releases. Generation 0 is the substrate; every
-//! later generation consumes it and nothing else. If a feature cannot be
-//! expressed through `l0`, it is not part of ORIGIN yet.
-//!
-//! ```text
-//!   image pipeline
-//!     prompt        prose  -> semantic intent: subjects, parts, relations
-//!     visual_graph  intent -> entities, ports, checkable constraints
-//!     construct     graph  -> abstractions, contours, raster, evaluation, revision
-//!     raster        linear-light canvas and scalar fields
-//!
-//!   reasoning substrate (retained)
-//!     L4 language        text  ->  weighted tags
-//!     L3 reasoning       analogy · composition · abduction · refinement
-//!     L2 knowledge       claims, each with material evidence
-//!     L1 vocabulary      behavioural quotient of what was observed
-//!     L0 substrate       terms · check · eval · index · search · ledger · trace
-//!     G  grounding       an encoder fitted here, whose output is an observation
-//! ```
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: lib module
+// @purpose: core implementation for lib
+// @timestamp: 2026-12-08
 
+// [`lib`]
 use std::path::PathBuf;
 use std::sync::Arc;
 

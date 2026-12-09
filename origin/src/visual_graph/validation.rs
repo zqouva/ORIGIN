@@ -1,13 +1,9 @@
-//! Graph validation.
-//!
-//! A graph that cannot be checked without rendering is a graph nobody will
-//! debug. These checks are structural: they say whether the graph is a coherent
-//! description at all, before any stage spends time drawing it.
-//!
-//! Errors make the graph unusable. Warnings are recorded and carried forward,
-//! because a plausible graph with a suspicious depth or a very deep parent chain
-//! is still worth rendering — it just needs to be visible in the report.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: visual_graph/validation module
+// @purpose: core implementation for visual_graph/validation
+// @timestamp: 2026-12-08
 
+// [`visual_graph/validation`]
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};

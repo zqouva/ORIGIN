@@ -1,6 +1,9 @@
-//! 2.5D Form & Lighting Engine — normal fields, cel+soft terminators,
-//! subsurface scattering, and Fresnel rim lighting.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: 2.5d form & lighting shader
+// @purpose: cel+soft terminator shading with fresnel rim light
+// @timestamp: 2026-12-08
 
+// [`2.5d normal & rim shading`]
 use super::color::{rim_tint, shift_highlight, shift_shadow};
 
 #[derive(Clone, Debug)]
@@ -23,8 +26,7 @@ impl Surface25D {
     }
 }
 
-/// Evaluate cel + soft terminator shading with warm highlight, cool shadow,
-/// and Fresnel rim light.
+// cel + soft terminator with warm light, cool shadow, and fresnel rim (1 - |n.z|)^2.5 (optics)
 pub fn shade_pixel(
     base_rgb: [f32; 3],
     normal: [f32; 3],

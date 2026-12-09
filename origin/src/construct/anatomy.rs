@@ -1,23 +1,9 @@
-//! Parametric anatomy: skeletons plus width profiles, in abstraction units.
-//!
-//! This module replaces the old limb construction — a ribbon whose width was
-//! linearly interpolated between its two ends — with the mechanism described
-//! in `docs/VISCERA-RESEARCH.md` §1.4/§2: a limb is a spine (joint positions
-//! from the skeleton) plus a *width profile* `w(t)`, `t ∈ [0, 1]`, defined by
-//! control widths at fixed knots and interpolated with a Catmull-Rom spline
-//! in 1-D. The contour is the pair of offset curves `spine ± n·w/2` joined at
-//! the ends. A deltoid bulge, a forearm taper and a calf are then properties
-//! of the profile, not of a new shape stamp, and the same generator serves
-//! biped arms, biped legs (via authored contours), quadruped legs and tails.
-//!
-//! All functions are pure, allocation-light (one Vec per contour) and operate
-//! in the caller's local units (head-heights for the biped figure, body units
-//! for the quadruped). Provenance: `anatomy.profile/1` — developer-authored
-//! prior parameters, not learned values (see docs/VISCERA-RESEARCH.md §5).
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/anatomy module
+// @purpose: core implementation for construct/anatomy
+// @timestamp: 2026-12-08
 
-/// Sample a width profile defined by `(t, half_width)` knots at `t`.
-/// Catmull-Rom in 1-D; knots are clamped at the ends so `t` outside the knot
-/// range returns the nearest end width instead of extrapolating.
+// [`construct/anatomy`]
 pub fn profile_at(knots: &[(f32, f32)], t: f32) -> f32 {
     if knots.is_empty() {
         return 0.0;

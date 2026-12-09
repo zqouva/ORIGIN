@@ -1,16 +1,9 @@
-//! Constraints: what the finished image must satisfy.
-//!
-//! A constraint is not a quality score. It is a proposition about the image that
-//! can be *checked*, with the clause or rule that produced it attached. The
-//! refinement engine (stage 5) evaluates these; the composition planner already
-//! uses them to reject a layout. Keeping them as data rather than closures means
-//! a violation can be reported to a person and traced to a phrase.
-//!
-//! `objective` says which part of image quality a constraint belongs to. There is
-//! deliberately no single total: prompt adherence, structure, composition and
-//! style are different questions, and a number that adds them up hides which one
-//! failed.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: visual_graph/constraints module
+// @purpose: core implementation for visual_graph/constraints
+// @timestamp: 2026-12-08
 
+// [`visual_graph/constraints`]
 use serde::{Deserialize, Serialize};
 
 use crate::geom::{Axis, Rect};

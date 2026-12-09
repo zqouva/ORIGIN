@@ -1,12 +1,9 @@
-//! The types that carry visual intent.
-//!
-//! This is the first data contract in the pipeline. Everything after it reads
-//! these types and nothing else: the intent graph does not see the prompt string,
-//! the composition planner does not see the lexicon, and the synthesis stages do
-//! not see the planner's candidates. Each stage can therefore be tested on its
-//! own, with a hand-built value of the type before it, which is the only way the
-//! later stages can be trusted.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: prompt/semantic module
+// @purpose: core implementation for prompt/semantic
+// @timestamp: 2026-12-08
 
+// [`prompt/semantic`]
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

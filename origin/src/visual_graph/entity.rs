@@ -1,9 +1,9 @@
-//! Entities in the visual intent graph.
-//!
-//! An entity is not a shape. It is a claim that *something with this identity
-//! must be visible in this region, at this depth, with this silhouette class*.
-//! Shape synthesis is what turns the claim into pixels; nothing here knows how.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: visual_graph/entity module
+// @purpose: core implementation for visual_graph/entity
+// @timestamp: 2026-12-08
 
+// [`visual_graph/entity`]
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

@@ -1,8 +1,9 @@
-//! RVA — Recursive Visual Acquisition.
-//!
-//! Explicit, parameterised, versioned visual procedures (`VisualProcedure`)
-//! backed by `crate::knowledge::Provenance` and `OperatorGraph`.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: recursive visual acquisition
+// @purpose: store versioned, parameterised visual procedures
+// @timestamp: 2026-12-08
 
+// [`procedure registry`]
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

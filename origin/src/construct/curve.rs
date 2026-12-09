@@ -1,16 +1,9 @@
-//! Curves, paths and transforms in **pixel space**.
-//!
-//! Everything downstream of this module draws with cubics. A silhouette is a
-//! closed path; a hair lock is a tapered ribbon along an open path; a window is a
-//! rectangle. The rasteriser rasterises the path, so the accuracy of a contour is
-//! the accuracy of the cubic that defines it — there is no primitive underneath.
-//!
-//! This is deliberately *not* a field. A signed-distance field can only express
-//! the boundary of a union of solids, which is why a field-first renderer can
-//! only ever produce blobs. A cubic path can express a jawline, a hem, a lock of
-//! hair that narrows to a point, and the negative space between an arm and a rib
-//! cage, without any of them being expressible as an offset of a primitive.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/curve module
+// @purpose: core implementation for construct/curve
+// @timestamp: 2026-12-08
 
+// [`construct/curve`]
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

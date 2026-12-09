@@ -1,5 +1,9 @@
-//! Base64 (standard alphabet, padded) for images in JSON.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: util/b64 module
+// @purpose: core implementation for util/b64
+// @timestamp: 2026-12-08
 
+// [`util/b64`]
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 pub fn encode(data: &[u8]) -> String {

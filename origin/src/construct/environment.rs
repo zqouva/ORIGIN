@@ -1,18 +1,9 @@
-//! Environments: perspective structure, weather, and the non-figure abstractions.
-//!
-//! A rainy street is not a blue overlay. It is a horizon, two ranks of buildings
-//! receding to a vanishing point, a road whose specular strips are the *reflected
-//! silhouettes* of the lit windows, lamps that each publish a light position, and
-//! rain whose density is a parameter the evaluator can measure. Remove `rain`
-//! from the prompt and the streaks disappear while the street stays; remove
-//! `night` and the palette changes. That is the test the description has to pass.
-//!
-//! Trees, vessels and buildings are here because they are *different*
-//! representations of structure, not more templates: a tree is a rewriting system
-//! over a spine with a seeded branching rule; a vessel is a revolved profile; a
-//! building is a stacked mass with a repeated opening. None of them is a figure,
-//! and none of them is drawn with a body plan.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/environment module
+// @purpose: core implementation for construct/environment
+// @timestamp: 2026-12-08
 
+// [`construct/environment`]
 use super::curve::{Path, Pt};
 use super::paint::{named, Paint, Rgb};
 use super::{Cell, Scene};

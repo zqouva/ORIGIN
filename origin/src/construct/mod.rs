@@ -1,36 +1,9 @@
-//! Construction: the image-space engine.
-//!
-//! ORIGIN does not place finished objects. It solves a **construction graph**
-//! whose nodes are reusable visual abstractions and whose edges are ports, then
-//! rasterises the surfaces that graph emits.
-//!
-//! ```text
-//!   SemanticIntent ──▶ solve ──▶ Scene ──▶ render ──▶ Raster
-//!        (language)      │         │         │            │
-//!                        │         │         │            ▼
-//!                        │         │         │        evaluate ──▶ Requirements
-//!                        │         │         └────────────────────────┘   │
-//!                        │         │                                       │
-//!                        └─────────┴──────── revise (parameter repair) ◀───┘
-//! ```
-//!
-//! The units of the engine:
-//!
-//! * **Surface** — a closed cubic path plus paint. There is no implicit solid
-//!   underneath it, so a silhouette is exactly the curve that was authored, not
-//!   the level set of a union of blobs.
-//! * **Port** — a named attachment frame (origin, direction, scale) that an
-//!   abstraction publishes so another can attach to it. A bow attaches to
-//!   `ponytail.tie`; it does not attach to "a head sized rectangle".
-//! * **Abstraction** — a parameterised operator with declared ports and
-//!   provenance, not a completed drawing. The figure abstraction is one operator
-//!   that solves a skeleton; hair is another that reads the skull ports.
-//! * **Scene** — the ordered surface list, the ports, and the measured role
-//!   coverage. Evaluation reads this, not a private score.
-//!
-//! Every stage is deterministic for a given prompt, size and seed, which is what
-//! makes the trace and the measurements mean anything.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/mod module
+// @purpose: core implementation for construct/mod
+// @timestamp: 2026-12-08
 
+// [`construct/mod`]
 pub mod anatomy;
 pub mod creature;
 pub mod curve;

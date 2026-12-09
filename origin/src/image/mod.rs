@@ -1,9 +1,9 @@
-//! Pixels: decoding, encoding, resampling, colour, and measurement.
-//!
-//! Measurements are `f32` and they are *about a frame*, not about truth. Every
-//! number this module produces is recomputable from the same bytes, which is why
-//! the benchmark surface is allowed to show it.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: image/mod module
+// @purpose: core implementation for image/mod
+// @timestamp: 2026-12-08
 
+// [`image/mod`]
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq)]

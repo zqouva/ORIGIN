@@ -1,9 +1,9 @@
-//! IGR — Iterative Generative Reconstruction.
-//!
-//! Solves `VisualGraph` spatial constraints (`Above`, `Within`, `Separated`,
-//! `Contains`, `Occludes`) into concrete layout frames and diagnoses/repairs
-//! structural, spatial, and material violations.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: iterative generative reconstruction
+// @purpose: solve visual_graph spatial constraints & diagnose errors
+// @timestamp: 2026-12-08
 
+// [`layout constraint solver`]
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

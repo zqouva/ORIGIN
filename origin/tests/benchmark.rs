@@ -1,15 +1,9 @@
-//! The benchmark surface.
-//!
-//! Ten descriptions through one engine, the numbers the engine produced, and the
-//! frames it produced them from. The interesting part is not the pass count: it
-//! is that each row says *which* requirements were satisfied, so a frame that
-//! looks acceptable while missing a requested ponytail is visible in the table.
-//!
-//! Failure conditions are assertions: a case that names `must` requirements fails
-//! the suite when the engine does not satisfy them. Cases without `must` still
-//! assert the structural roles they need, so "the tree is branches and leaves" is
-//! checked even though no semantic requirement produces it.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: tests/benchmark module
+// @purpose: core implementation for tests/benchmark
+// @timestamp: 2026-12-08
 
+// [`tests/benchmark`]
 use origin::construct::solve;
 use origin::prompt;
 use origin::visual_graph;

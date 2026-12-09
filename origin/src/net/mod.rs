@@ -1,3 +1,7 @@
-//! Network layer: one HTTP/1.1 server, no runtime, no framework.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: net/mod module
+// @purpose: core implementation for net/mod
+// @timestamp: 2026-12-08
 
+// [`net/mod`]
 pub mod http;

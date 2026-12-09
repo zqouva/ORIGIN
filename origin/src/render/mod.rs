@@ -1,14 +1,9 @@
-//! The image plane.
-//!
-//! Two different claims live here and they are kept apart:
-//!
-//! * **Transform** (`stylize`, `expand`) — deterministic operators on an input
-//!   frame. No semantics required, fully reproducible, measured against the
-//!   source.
-//! * **Composition** (`generate`) — builds a frame from parsed language. It is a
-//!   renderer, not a model: every pixel is produced by a named shape and a named
-//!   light. `/api/generate` reports `engine: "renderer"` for exactly this reason.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: render/mod module
+// @purpose: core implementation for render/mod
+// @timestamp: 2026-12-08
 
+// [`render/mod`]
 use crate::image::{self, Rgb};
 
 // --------------------------------------------------------------- operators --

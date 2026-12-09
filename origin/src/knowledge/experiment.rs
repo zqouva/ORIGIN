@@ -1,11 +1,9 @@
-//! Experiments: a hypothesis about a construction, tested against a measurement.
-//!
-//! The knowledge stage is allowed to try a different set of structural parameters.
-//! It is not allowed to install one because it is new. An experiment has a
-//! baseline, a candidate, the two measured totals, and a decision with a minimum
-//! improvement threshold and a written reason. A rejected candidate leaves the
-//! baseline exactly as it was.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: knowledge/experiment module
+// @purpose: core implementation for knowledge/experiment
+// @timestamp: 2026-12-08
 
+// [`knowledge/experiment`]
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

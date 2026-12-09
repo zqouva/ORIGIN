@@ -1,10 +1,9 @@
-//! L0.3 — evaluation.
-//!
-//! A pure, deterministic, fuel-bounded interpreter. Checked terms terminate by
-//! construction (guarded recursion only), so fuel exists to bound *hostile or
-//! unchecked* input and to give the search budget a hard ceiling rather than to
-//! rescue the semantics.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l0/eval module
+// @purpose: core implementation for l0/eval
+// @timestamp: 2026-12-08
 
+// [`l0/eval`]
 use crate::l0::term::{Lit, Prim, Term, Ty};
 
 /// Evaluation nesting limit. Chosen so that a fixed 1 MiB worker stack cannot be

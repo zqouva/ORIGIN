@@ -1,10 +1,9 @@
-//! L0.7 — traces and provenance.
-//!
-//! Every downstream claim has to be able to say *where it came from*. The
-//! vocabulary is deliberately small so that "the model told me" can never be
-//! laundered into "it is true": an encoder observation is a different kind of
-//! statement from a derivation, and the types keep them apart.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l0/trace module
+// @purpose: core implementation for l0/trace
+// @timestamp: 2026-12-08
 
+// [`l0/trace`]
 use serde::{Deserialize, Serialize};
 
 /// Where a statement came from.

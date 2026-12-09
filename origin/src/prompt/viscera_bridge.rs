@@ -1,7 +1,9 @@
-//! VISCERA Prompt Bridge — maps `SemanticIntent` into structured VISCERA
-//! rendering directives (lighting, material, edge hierarchy, and 7-stage
-//! speedpaint plan) without mutating the original user prompt.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: viscera prompt bridge
+// @purpose: map semantic intent to viscera lighting/material/stage directives
+// @timestamp: 2026-12-08
 
+// [`prompt-to-viscera bridge`]
 use serde::{Deserialize, Serialize};
 
 use super::semantic::SemanticIntent;

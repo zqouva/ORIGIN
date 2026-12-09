@@ -1,11 +1,9 @@
-//! Architecture fingerprinting from tensor names and metadata.
-//!
-//! This is inference from evidence, and it is reported as inference. There is no
-//! model zoo and no lookup of known hashes: the function names the tensor-name
-//! families it found, counts the blocks it can count, and states a confidence.
-//! When the evidence is ambiguous it returns `None` rather than the most popular
-//! guess.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: adapters/fingerprint module
+// @purpose: core implementation for adapters/fingerprint
+// @timestamp: 2026-12-08
 
+// [`adapters/fingerprint`]
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};

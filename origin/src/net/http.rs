@@ -1,9 +1,9 @@
-//! A HTTP/1.1 server with no async runtime.
-//!
-//! One thread per connection, one request per connection, bounded request size.
-//! The service is a local install serving one interface; a thread pool would be
-//! a dependency and an operational story for no gain here.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: net/http module
+// @purpose: core implementation for net/http
+// @timestamp: 2026-12-08
 
+// [`net/http`]
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};

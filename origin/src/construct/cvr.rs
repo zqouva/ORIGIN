@@ -1,13 +1,9 @@
-//! CVR — Constructive Visual Representation.
-//!
-//! Cooperating hybrid representation:
-//! - Hierarchical articulated frame tree (`VisualNode` + `Transform2D`)
-//! - Arc-length parameterised medial skeletons + width profiles
-//! - Shared-boundary `PlanarMap` topology
-//! - Continuous 2.5D depth/normal fields + `Material` + `LightSource`s
-//!
-//! This module defines the data contracts and layout/geometry primitives for CVR.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: constructive visual representation
+// @purpose: hold scene graph, topology, 2.5d materials, and lights
+// @timestamp: 2026-12-08
 
+// [`scene graph & materials`]
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

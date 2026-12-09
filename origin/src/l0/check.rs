@@ -1,17 +1,9 @@
-//! L0.2 — static checking.
-//!
-//! The checker is the substrate's only gatekeeper: nothing below `eval` may run
-//! an unchecked term, and `eval` is allowed to assume the `check` invariants.
-//! Two properties are enforced beyond simple typing:
-//!
-//! * **Totality of recursion.** `Fix` is only legal in the guarded Nat-fold
-//!   shape `Lam Nat. Lam Nat. Match #0 [base, step]`, and inside `step` the
-//!   recursive variable may appear only applied to the predecessor. Every call
-//!   therefore descends on a structurally smaller natural, so evaluation
-//!   terminates without relying on fuel.
-//! * **Exhaustive matching.** `Match` on `Nat` has exactly two arms, on `Bool`
-//!   exactly two; there is no default and no unreachable arm.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l0/check module
+// @purpose: core implementation for l0/check
+// @timestamp: 2026-12-08
 
+// [`l0/check`]
 use crate::l0::term::{Term, Ty};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,10 +1,9 @@
-//! L0.4 — the structural index.
-//!
-//! An index is not a cache: it is the substrate's answer to "have I seen this
-//! object before, and what did it do?". Two entries collide only if they are
-//! structurally equal or observationally indistinguishable, which is what makes
-//! the quotient in `search` sound.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l0/index module
+// @purpose: core implementation for l0/index
+// @timestamp: 2026-12-08
 
+// [`l0/index`]
 use std::collections::HashMap;
 
 use crate::l0::term::Term;

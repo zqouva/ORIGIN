@@ -1,12 +1,9 @@
-//! From semantic intent to a scene: the solve stage.
-//!
-//! The semantic graph says *what* the frame must contain and how the parts relate.
-//! This module decides *which abstraction* constructs each entity and *where its
-//! ports land*, then emits surfaces. The decision is made from the entity's
-//! category and its stated properties, and every decision is recorded with the
-//! abstraction and version that made it, so a frame can be traced back to code
-//! rather than to taste.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/solve module
+// @purpose: core implementation for construct/solve
+// @timestamp: 2026-12-08
 
+// [`construct/solve`]
 use std::time::Instant;
 
 use crate::prompt::{AttrKey, Category, SemanticIntent, Subject};

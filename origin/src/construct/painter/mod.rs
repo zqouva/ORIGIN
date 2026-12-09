@@ -1,11 +1,9 @@
-//! Painter — Modular Clip-Studio-style mathematical painting engine.
-//!
-//! Replaces flat polygon fills with:
-//! - `color`: temperature-shifted harmony & shadow/highlight hue-shifting
-//! - `brush`: arc-length adaptive stroke sampling, pressure/tilt dynamics, bristle tips
-//! - `shading`: 2.5D normal/depth fields, cel+soft terminators, subsurface & rim light
-//! - `LayerStack`: multi-layer compositing with Multiply/Screen/Overlay/ColorDodge
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: modular clip-studio-style painting engine
+// @purpose: replace flat polygon fills with layered painterly compositing
+// @timestamp: 2026-12-08
 
+// [`layers & blend modes`]
 pub mod brush;
 pub mod color;
 pub mod shading;

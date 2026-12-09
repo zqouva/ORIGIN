@@ -1,9 +1,9 @@
-//! L2 — the knowledge and evidence ledger.
-//!
-//! L2 is the only layer that may claim a fact, and it can only do so with
-//! evidence attached. A claim without evidence is not a weaker claim; it is a
-//! different kind of thing, and the type says so.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l2/mod module
+// @purpose: core implementation for l2/mod
+// @timestamp: 2026-12-08
 
+// [`l2/mod`]
 use serde::{Deserialize, Serialize};
 
 use crate::l0::ledger::{Ledger, LedgerError, Record};

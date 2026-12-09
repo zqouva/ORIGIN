@@ -1,12 +1,9 @@
-//! Reusable abstractions: a feature key plus the structural parameters that
-//! produced a good frame for it.
-//!
-//! An abstraction is not a picture and not a model weight. It is the knob vector
-//! that a construction was solved to, indexed by *what the prompt asked for*.
-//! Retrieval can only seed a later construction; the solver and the evaluators
-//! still decide whether the result is good, so a stale abstraction cannot make a
-//! frame succeed by being remembered.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: knowledge/abstraction module
+// @purpose: core implementation for knowledge/abstraction
+// @timestamp: 2026-12-08
 
+// [`knowledge/abstraction`]
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

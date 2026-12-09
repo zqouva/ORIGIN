@@ -1,10 +1,9 @@
-//! L4 — language.
-//!
-//! Natural language enters here and leaves as terms. The parser is a small,
-//! inspectable grammar of weighted tags; it does not rewrite, expand, or guess.
-//! What it could not place is reported as `unplaced` rather than silently
-//! dropped, because a tag the system ignored is a fact about the system.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l4/mod module
+// @purpose: core implementation for l4/mod
+// @timestamp: 2026-12-08
 
+// [`l4/mod`]
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

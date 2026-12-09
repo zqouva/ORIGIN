@@ -1,27 +1,9 @@
-//! Prompt → semantic intent.
-//!
-//! Six responsibilities, one pipeline:
-//!
-//! | module       | responsibility                                          |
-//! |--------------|---------------------------------------------------------|
-//! | `parse`      | split prose into clauses, read `(x:1.4)` weights         |
-//! | `tags`       | lexicon, and the rule binding a property to a noun       |
-//! | `relations`  | prepositions and verbs → relations between nouns         |
-//! | `normalize`  | one value per key, counts, recorded contradictions        |
-//! | `semantic`   | the type contract every later stage reads                |
-//! | `mod` (here) | assembly: nouns → subjects → components, with owners     |
-//!
-//! The assembly is deliberately the least clever part. It has one job the
-//! modules below it cannot do: decide *which entity owns a property*, and record
-//! it so the graph can be checked. Ownership is carried as an `Owner` while the
-//! clauses are read, then applied in one pass, because an attribute that is
-//! assigned while the subject list is still growing would bind to whichever
-//! subject happened to be last.
-//!
-//! `intent::assemble` lives here rather than in its own file: a module that only
-//! re-exports a function is a module that will drift out of step with its
-//! caller.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: prompt/mod module
+// @purpose: core implementation for prompt/mod
+// @timestamp: 2026-12-08
 
+// [`prompt/mod`]
 pub mod normalize;
 pub mod parse;
 pub mod relations;

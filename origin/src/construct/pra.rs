@@ -1,8 +1,9 @@
-//! PRA — Painterly Rendering Architecture.
-//!
-//! Form-aware painting: marks follow surface volume, light planes, and edge
-//! hierarchy rather than scattering texture filters over flat silhouettes.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: painterly rendering architecture
+// @purpose: 7-stage speedpaint state & composable style profiles
+// @timestamp: 2026-12-08
 
+// [`speedpaint stages & style`]
 use serde::{Deserialize, Serialize};
 
 use super::curve::Pt;

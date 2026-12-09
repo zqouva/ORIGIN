@@ -1,20 +1,9 @@
-//! The figure abstraction: a skeleton, a silhouette, and the parts that hang on
-//! it.
-//!
-//! This is one operator, not a catalogue of people. Everything it draws is
-//! derived from four things: the framing (how many head-heights the frame
-//! shows), the subject's attributes (skin, hair colour and length, garments,
-//! accessories), the pose (limb angles), and the controls the revision loop can
-//! turn. Change the hair style and the silhouette changes because a different
-//! path is emitted from a different port — not because a different preset was
-//! selected by a noun table.
-//!
-//! The anatomy is authored prior knowledge, and it is labelled as such in the
-//! trace: `figure.anatomy/1` owns the proportions below. What is *not* authored
-//! is a finished picture of a girl. There is no path in this file that was traced
-//! from an image, and no per-prompt geometry: the same code draws a bust, a
-//! cowboy shot and a full body, with the same limb count and different numbers.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/figure module
+// @purpose: core implementation for construct/figure
+// @timestamp: 2026-12-08
 
+// [`construct/figure`]
 use std::collections::BTreeMap;
 
 use crate::prompt::{AttrKey, Category, Subject};
