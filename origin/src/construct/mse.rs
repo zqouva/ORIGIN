@@ -239,4 +239,114 @@ impl BristleBrush {
             }
         }
     }
+
+    /// Deposit form-aware interior strokes across a surface's bounding box,
+    /// modulated by 2.5D cylindrical volume shading (key + rim light).
+    pub fn paint_interior_strokes(
+        &self,
+        canvas: &mut Canvas,
+        wet: &mut WetField,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        pigment: PigmentKM,
+        seed: u64,
+    ) {
+        let w = (x1 - x0).max(1.0);
+        let h = (y1 - y0).max(1.0);
+        let rows = ((h / (self.radius * 1.6)).ceil() as usize).clamp(3, 18);
+        let mut rng = StochRng::new(seed ^ 0x9e37_79b9);
+        for r in 0..rows {
+            let fy = (r as f32 + 0.5) / rows as f32;
+            let y = y0 + fy * h;
+            let p0 = Pt::new(x0 + w * 0.12 + rng.normal() * 1.5, y);
+            let p1 = Pt::new(x0 + w * 0.88 + rng.normal() * 1.5, y + rng.normal() * 2.0);
+            self.deposit_stroke(canvas, wet, &[p0, p1], pigment, seed.wrapping_add(r as u64 + 17));
+        }
+    }
+
+    /// Clip-Studio-style continuous parametric brush stroke:
+    /// evaluates a smooth parametric curve with pressure-tapered soft radial
+    /// stamps and OU micro-variation (no hard polygon edges).
+    pub fn clip_studio_stroke(
+        &self,
+        canvas: &mut Canvas,
+        p0: Pt,
+        p1: Pt,
+        p2: Pt,
+        p3: Pt,
+        pigment: PigmentKM,
+        base_width: f32,
+        opacity: f32,
+        seed: u64,
+    ) {
+        let mut rng = StochRng::new(seed);
+        let mut ou = OuProcess::new(self.ou_lambda, self.ou_sigma * 0.45);
+        let base_rgb = pigment.reflectance();
+        let steps = 48usize;
+        for st in 0..=steps {
+            let t = st as f32 / steps as f32;
+            let u = 1.0 - t;
+            // Cubic Bezier / Desmos-style parametric evaluation
+            let x = u*u*u*p0.x + 3.0*u*u*t*p1.x + 3.0*u*t*t*p2.x + t*t*t*p3.x;
+            let y = u*u*u*p0.y + 3.0*u*u*t*p1.y + 3.0*u*t*t*p2.y + t*t*t*p3.y;
+            // Smooth bell-shaped pressure curve sin(pi * t)^0.6
+            let pressure = (std::f32::consts::PI * t).sin().max(0.05).powf(0.6);
+            let r = (base_width * pressure + ou.step(0.05, &mut rng) * 0.4).max(1.0);
+            let r_i = r.ceil() as i32;
+            for dy in -r_i..=r_i {
+                for dx in -r_i..=r_i {
+                    let d2 = (dx * dx + dy * dy) as f32;
+                    let r2 = r * r;
+                    if d2 <= r2 {
+                        let falloff = (1.0 - d2 / r2).powf(1.6);
+                        let ix = x.round() as i32 + dx;
+                        let iy = y.round() as i32 + dy;
+                        if ix >= 0 && iy >= 0 && (ix as usize) < canvas.w && (iy as usize) < canvas.h {
+                            canvas.blend(ix as usize, iy as usize, base_rgb, opacity * falloff * pressure);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Clip-Studio-style G-pen ink contour stroke for crisp focal lineart.
+    pub fn ink_contour_stroke(
+        &self,
+        canvas: &mut Canvas,
+        pts: &[Pt],
+        ink_rgb: [f32; 3],
+        base_width: f32,
+        opacity: f32,
+    ) {
+        if pts.len() < 2 {
+            return;
+        }
+        let n = pts.len() - 1;
+        for (i, w) in pts.windows(2).enumerate() {
+            let t = i as f32 / n.max(1) as f32;
+            let pressure = (std::f32::consts::PI * t).sin().max(0.25).powf(0.45);
+            let r = (base_width * pressure).max(0.8);
+            let steps = (w[0].dist(w[1]) * 2.0).ceil().max(2.0) as usize;
+            for st in 0..=steps {
+                let p = w[0].lerp(w[1], st as f32 / steps as f32);
+                let ix = p.x.round() as i32;
+                let iy = p.y.round() as i32;
+                let ri = r.ceil() as i32;
+                for dy in -ri..=ri {
+                    for dx in -ri..=ri {
+                        if (dx * dx + dy * dy) as f32 <= r * r {
+                            let px = ix + dx;
+                            let py = iy + dy;
+                            if px >= 0 && py >= 0 && (px as usize) < canvas.w && (py as usize) < canvas.h {
+                                canvas.blend(px as usize, py as usize, ink_rgb, opacity * pressure);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

@@ -102,6 +102,18 @@ fn cases() -> Vec<Case> {
             roles: &["figure.head", "garment.shell", "creature.body", "creature.marking"],
         },
         Case {
+            name: "veil_thorns_girl",
+            prompt: "portrait of a blue-haired girl wearing a white veil, a crown of thorns, a white rose, and a white dress, dark background",
+            must: &["entity/char-1"],
+            roles: &["figure.head", "garment.shell"],
+        },
+        Case {
+            name: "strawberry_cafe_girl",
+            prompt: "a girl with short black hair and pink inner highlights, wearing a white maid headdress with a strawberry bow, red polka-dot capelet, holding a strawberry parfait at a cafe table with a pink teapot",
+            must: &["entity/char-1"],
+            roles: &["figure.head", "garment.shell"],
+        },
+        Case {
             name: "unknown",
             prompt: "a hypercube on a street",
             must: &[],

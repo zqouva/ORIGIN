@@ -108,15 +108,28 @@ pub fn render(scene: &Scene) -> Raster {
             fill(&mut px, sw, sh, &shadow, &paint, ss, &mut coverage, "shadow");
         }
         fill(&mut px, sw, sh, &s.path, &s.paint, ss, &mut coverage, &s.role);
-        // MSE painterly pass: deposit OU-perturbed bristle strokes along major contours
+        // MSE painterly pass: deposit OU-perturbed bristle strokes along major contours & interior volume
         if s.role.starts_with("creature.") || s.role.starts_with("figure.") || s.role.starts_with("garment.") || s.role.starts_with("hair.") {
             let lines = s.path.polylines();
+            let pig = PigmentKM::from_albedo([s.paint.fill.r, s.paint.fill.g, s.paint.fill.b], s.paint.alpha);
             if let Some(poly) = lines.first() {
                 if poly.len() >= 2 {
                     let scaled: Vec<Pt> = poly.iter().map(|p| Pt::new(p.x * ss as f32, p.y * ss as f32)).collect();
-                    let pig = PigmentKM::from_albedo([s.paint.fill.r, s.paint.fill.g, s.paint.fill.b], s.paint.alpha);
                     brush.deposit_stroke(&mut mse_canvas, &mut wet, &scaled, pig, (i as u64).wrapping_add(1));
                 }
+            }
+            let b = s.path.bounds();
+            if !b.is_empty() {
+                brush.paint_interior_strokes(
+                    &mut mse_canvas,
+                    &mut wet,
+                    b.x0 * ss as f32,
+                    b.y0 * ss as f32,
+                    b.x1 * ss as f32,
+                    b.y1 * ss as f32,
+                    pig,
+                    (i as u64).wrapping_add(101),
+                );
             }
         }
         if let Some(o) = s.paint.outline {
