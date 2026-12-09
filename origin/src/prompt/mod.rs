@@ -27,6 +27,7 @@ pub mod parse;
 pub mod relations;
 pub mod semantic;
 pub mod tags;
+pub mod viscera_bridge;
 
 use std::collections::BTreeMap;
 

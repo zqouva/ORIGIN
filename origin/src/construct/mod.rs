@@ -41,6 +41,7 @@ pub mod environment;
 pub mod igr;
 pub mod mse;
 pub mod paint;
+pub mod painter;
 pub mod pra;
 pub mod render;
 pub mod revise;
