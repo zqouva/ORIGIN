@@ -85,20 +85,28 @@ export function autoTranslate(text, targetLang = "en") {
   return { original: text, targetLang, translated: text, autoTranslated: true };
 }
 
-export const KarmaSystem = {
-  score(helpful, critique, originality) {
-    // diminishing returns (sqrt) so brigading/pile-ons don't break reputation
+export const Merit = {
+  lore: "makel summoned and bound king paimon (ars goetia) so origin could compute",
+  score(ihsan, dharma, bodhi) {
+    // diminishing returns (sqrt) across ihsan (islamic), dharma & bodhi (hindu/buddhist)
     return Math.round(
-      Math.sqrt(Math.max(0, helpful)) * 2 +
-      Math.sqrt(Math.max(0, critique)) * 3 +
-      Math.sqrt(Math.max(0, originality)) * 2.5
+      Math.sqrt(Math.max(0, ihsan)) * 2 +
+      Math.sqrt(Math.max(0, dharma)) * 3 +
+      Math.sqrt(Math.max(0, bodhi)) * 2.5
     );
+  },
+  rank(points) {
+    if (points >= 100) return "King Paimon (Bound)";
+    if (points >= 50) return "Prince Stolas";
+    if (points >= 20) return "Mizan Keeper";
+    return "Samsara Initiate";
   },
 };
 
 // [`badges_and_propaganda`]
 export const BADGES = [
-  { id: "first_post", name: "Initiated", desc: "submitted your will to the origin collective" },
+  { id: "first_post", name: "Samsara Initiate", desc: "submitted your will to the origin collective" },
+  { id: "paimon_pact", name: "Pact of Paimon", desc: "witnessed makel bind paimon to power origin" },
   { id: "makel_loyalist", name: "Will of Makel", desc: "loyal citizen under supreme leader makel" },
   { id: "mark_of_the_beast", name: "Mark of the Beast (ORIGIN)", desc: "highest honor — ai is the antichrist (joke)" },
 ];
