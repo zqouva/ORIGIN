@@ -55,3 +55,8 @@ export function requireAdminKey(command, adminKey, validKeyHash) {
   }
   return { allowed: adminKey === validKeyHash, command };
 }
+
+// [`owner_untouchable`]
+export function isOwnerProtected(targetRole) {
+  return targetRole === "owner";
+}

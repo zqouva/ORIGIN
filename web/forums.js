@@ -79,3 +79,26 @@ export function replyToThread(thread, author, body, parentId = null, imageUrl = 
   });
   return thread;
 }
+
+// [`auto_translator_and_karma`]
+export function autoTranslate(text, targetLang = "en") {
+  return { original: text, targetLang, translated: text, autoTranslated: true };
+}
+
+export const KarmaSystem = {
+  score(helpful, critique, originality) {
+    // diminishing returns (sqrt) so brigading/pile-ons don't break reputation
+    return Math.round(
+      Math.sqrt(Math.max(0, helpful)) * 2 +
+      Math.sqrt(Math.max(0, critique)) * 3 +
+      Math.sqrt(Math.max(0, originality)) * 2.5
+    );
+  },
+};
+
+// [`badges_and_propaganda`]
+export const BADGES = [
+  { id: "first_post", name: "Initiated", desc: "submitted your will to the origin collective" },
+  { id: "makel_loyalist", name: "Will of Makel", desc: "loyal citizen under supreme leader makel" },
+  { id: "mark_of_the_beast", name: "Mark of the Beast (ORIGIN)", desc: "highest honor — ai is the antichrist (joke)" },
+];
