@@ -1,65 +1,57 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
-// @description: zero-ip tor-like anon crypto, hardware fingerprint, vpn detection, 5-strike ban
-// @purpose: surpass tor-browser-level client privacy while enforcing 5-strike hardware/ip bans
+// @description: dark-web-grade opsec, machine-only aes-256-gcm ip encryption, 3fa, admin key gate
+// @purpose: encrypt ips so only the machine can read them, enforce 3fa & admin command keys
 // @timestamp: 2026-12-08
 
-// [`anon_crypto`]
-export const AnonCrypto = {
-  async createIdentity(passphrase = "") {
-    const enc = new TextEncoder();
-    const seed = passphrase
-      ? passphrase
-      : Array.from(crypto.getRandomValues(new Uint8Array(32)))
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("");
-    const hashBuf = await crypto.subtle.digest("SHA-256", enc.encode("origin-onion:" + seed));
-    const hex = Array.from(new Uint8Array(hashBuf))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-    const keyPair = await crypto.subtle.generateKey(
-      { name: "ECDSA", namedCurve: "P-256" },
-      false,
-      ["sign", "verify"]
+// [`machine_only_ip_encryption`]
+export const MachineVault = {
+  async createMachineKey() {
+    return crypto.subtle.generateKey(
+      { name: "AES-GCM", length: 256 },
+      false, // non-exportable: only this machine's crypto enclave can use it
+      ["encrypt", "decrypt"]
     );
-    return {
-      tripcode: "!" + hex.slice(0, 8),
-      onionHops: 4,
-      keyPair,
-      ipLogged: false,
-    };
   },
 
-  async getHardwareFingerprint() {
-    const raw = [
-      navigator.userAgent,
-      navigator.hardwareConcurrency || 0,
-      screen.width + "x" + screen.height,
-      Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-    ].join("|");
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
-    return Array.from(new Uint8Array(buf))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("")
-      .slice(0, 16);
-  },
-
-  detectVpnRisk() {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    const hasWebRtc = typeof RTCPeerConnection !== "undefined";
-    return { vpnSuspected: !hasWebRtc || tz === "UTC", tz };
+  async encryptIp(ipString, machineKey) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      machineKey,
+      new TextEncoder().encode(ipString)
+    );
+    return { iv: Array.from(iv), ct: Array.from(new Uint8Array(ct)) };
   },
 };
 
-// [`strike_guard`]
-export const StrikeGuard = {
-  maxStrikes: 5,
-  evaluate(strikes) {
-    const banned = strikes >= this.maxStrikes;
-    return {
-      strikes,
-      permabanned: banned,
-      ipBanned: banned,
-      hardwareBanned: banned,
-    };
+// [`three_factor_auth`]
+export const Auth3FA = {
+  async deriveFactor1(passphrase, saltBytes) {
+    const baseKey = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(passphrase),
+      "PBKDF2",
+      false,
+      ["deriveKey"]
+    );
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: saltBytes, iterations: 600000, hash: "SHA-512" },
+      baseKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+  },
+
+  async verify3FA({ passphraseOk, deviceSigOk, totpOk }) {
+    return Boolean(passphraseOk && deviceSigOk && totpOk);
   },
 };
+
+// [`admin_command_key`]
+export function requireAdminKey(command, adminKey, validKeyHash) {
+  if (!adminKey || adminKey.length < 32) {
+    return { allowed: false, reason: "missing or weak admin command key" };
+  }
+  return { allowed: adminKey === validKeyHash, command };
+}

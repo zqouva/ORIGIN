@@ -11,13 +11,15 @@ export const FORUM_RULES = [
 ];
 
 export const ROLES = {
-  owner: { label: "Owner", badge: "## Owner", canBroadcast: true },
-  admin: { label: "Admin", badge: "## Admin", canBroadcast: true },
-  dev: { label: "Dev", badge: "## Dev", canBroadcast: true },
-  global_mod: { label: "Global Mod", badge: "# G-Mod", canBroadcast: false },
-  board_mod: { label: "Board Mod", badge: "# B-Mod", canBroadcast: false },
-  janitor: { label: "Janitor", badge: "# Janitor", canBroadcast: false },
-  anon: { label: "Anonymous", badge: "", canBroadcast: false },
+  owner: { label: "Owner", badge: "## Owner", canBroadcast: true, canTrain: true },
+  admin: { label: "Admin", badge: "## Admin", canBroadcast: true, canTrain: true },
+  core_dev: { label: "Core Dev", badge: "## Core-Dev", canBroadcast: true, canTrain: true },
+  ui_dev: { label: "UI Dev", badge: "## UI-Dev", canBroadcast: true, canTrain: false },
+  plugin_dev: { label: "Plugin Dev", badge: "## Plugin-Dev", canBroadcast: false, canTrain: false },
+  global_mod: { label: "Global Mod", badge: "# G-Mod", canBroadcast: false, canTrain: false },
+  board_mod: { label: "Board Mod", badge: "# B-Mod", canBroadcast: false, canTrain: false },
+  janitor: { label: "Janitor", badge: "# Janitor", canBroadcast: false, canTrain: false },
+  anon: { label: "Anonymous", badge: "", canBroadcast: false, canTrain: false },
 };
 
 export function shouldNotifyAll(authorRole) {
