@@ -1,9 +1,15 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
-// @description: dual forum system (imageboard + regular forums) & role/notification rules
-// @purpose: separate mod types, restrict broadcast notifications to dev/admin/owner
+// @description: dual forum system, 3-rule guide, anti-spam, threading, mod roles
+// @purpose: enforce 3 rules, prevent spam, support imageboards + threaded forums
 // @timestamp: 2026-12-08
 
-// [`roles_and_notifications`]
+// [`rules_and_roles`]
+export const FORUM_RULES = [
+  "1. Don't be racist.",
+  "2. No heavy gore.",
+  "3. Post in the correct forum.",
+];
+
 export const ROLES = {
   owner: { label: "Owner", badge: "## Owner", canBroadcast: true },
   admin: { label: "Admin", badge: "## Admin", canBroadcast: true },
@@ -18,36 +24,56 @@ export function shouldNotifyAll(authorRole) {
   return Boolean(ROLES[authorRole]?.canBroadcast);
 }
 
-// [`forum_boards`]
+// [`anti_spam`]
+const _recentPosts = new Map();
+export function checkSpam(authorId, body, cooldownMs = 4000) {
+  const now = Date.now();
+  const prev = _recentPosts.get(authorId);
+  if (prev && now - prev.ts < cooldownMs) {
+    return { ok: false, reason: "slow down (anti-spam cooldown)" };
+  }
+  if (prev && prev.body === body.trim()) {
+    return { ok: false, reason: "duplicate post blocked" };
+  }
+  _recentPosts.set(authorId, { ts: now, body: body.trim() });
+  return { ok: true };
+}
+
+// [`forum_catalog_and_threads`]
 export const FORUM_CATALOG = {
   imageboards: [
-    { slug: "/o/", name: "Oekaki & Art", desc: "paintings, redlines, speedpaints" },
-    { slug: "/g/", name: "Tech & Math", desc: "viscera, rust, mse, shaders" },
-    { slug: "/b/", name: "Random", desc: "anon shitposting & experiments" },
+    { slug: "/o/", name: "Oekaki & Art", logo: "/icons/logo-oekaki.png" },
+    { slug: "/g/", name: "Tech & Math", logo: "/icons/logo-tech.png" },
+    { slug: "/b/", name: "Random", logo: "/icons/logo-random.png" },
   ],
   regular: [
-    {
-      category: "General",
-      subcategories: ["Announcements", "Introductions", "Off-Topic"],
-    },
-    {
-      category: "VISCERA Engine",
-      subcategories: ["Architecture", "Bug Reports", "Benchmarks"],
-    },
-    {
-      category: "Critique & Help",
-      subcategories: ["Anatomy & Form", "Lighting & Color"],
-    },
+    { category: "General", subcategories: ["Announcements", "Introductions", "Off-Topic"] },
+    { category: "VISCERA Engine", subcategories: ["Architecture", "Bug Reports", "Benchmarks"] },
+    { category: "Critique & Help", subcategories: ["Anatomy & Form", "Lighting & Color"] },
   ],
 };
 
-export function formatGreentext(text) {
-  return text
-    .split("\n")
-    .map((line) => {
-      if (line.startsWith(">>")) return `<span class="quote-link">${line}</span>`;
-      if (line.startsWith(">")) return `<span class="greentext">${line}</span>`;
-      return line;
-    })
-    .join("<br/>");
+export function createThread(board, author, title, body, imageUrl = null) {
+  return {
+    id: "t_" + Date.now().toString(36),
+    board,
+    author,
+    title,
+    body,
+    imageUrl,
+    replies: [],
+    createdAt: Date.now(),
+  };
+}
+
+export function replyToThread(thread, author, body, parentId = null, imageUrl = null) {
+  thread.replies.push({
+    id: "p_" + Date.now().toString(36),
+    parentId,
+    author,
+    body,
+    imageUrl,
+    createdAt: Date.now(),
+  });
+  return thread;
 }

@@ -1,3 +1,15 @@
+/* Tokyo Night + Pink VSCode Theme */
+:root {
+  --bg: #1a1b26;
+  --surface: #24283b;
+  --surface-2: #292e42;
+  --text: #c0caf5;
+  --muted: #565f89;
+  --accent: #ff79c6;
+  --accent-2: #f7768e;
+  --blue: #7aa2f7;
+  --greentext: #9ece6a;
+}
 /* ORIGIN — dark glass, one accent, real icons.
    Surfaces are near-neutral so the work is judged by its own colour; the glass
    is saved for the chrome (rail, tab bar, modals) where it means "this floats". */
