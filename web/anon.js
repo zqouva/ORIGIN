@@ -49,11 +49,18 @@ export const Auth3FA = {
 };
 
 // [`admin_command_key`]
+function constantTimeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 export function requireAdminKey(command, adminKey, validKeyHash) {
   if (!adminKey || adminKey.length < 32) {
     return { allowed: false, reason: "missing or weak admin command key" };
   }
-  return { allowed: adminKey === validKeyHash, command };
+  return { allowed: constantTimeEqual(adminKey, validKeyHash), command };
 }
 
 // [`owner_untouchable`]

@@ -20,20 +20,15 @@ export class CleanBlueprint {
     this.buses.push({ fromLane, toLane, type });
   }
 
-  // convert visual node graph into executable ctt x origin rust/cou code
-  toCttOriginCode() {
-    const lines = [
-      `// generated from CleanBlueprint: ${this.name}`,
-      `use crate::construct::rva::{OperatorGraph, OpNode};`,
-      `pub fn build_graph() -> OperatorGraph {`,
-      `    let mut g = OperatorGraph::default();`,
-    ];
-    for (const [lane, nodes] of this.lanes.entries()) {
+  // convert visual node graph into sandboxed profile/post css
+  toProfileCss() {
+    const lines = [`/* generated from CleanBlueprint: ${this.name} */`, `.profile-card, .forum-post {`];
+    for (const [, nodes] of this.lanes.entries()) {
       for (const n of nodes) {
-        lines.push(`    g.push(OpNode::new("${lane}:${n.id || "op"}", "${n.kind || "cou"}"));`);
+        if (n.prop && n.value) lines.push(`  ${n.prop}: ${n.value};`);
       }
     }
-    lines.push(`    g`, `}`);
+    lines.push(`}`);
     return lines.join("\n");
   }
 }
