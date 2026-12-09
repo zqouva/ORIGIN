@@ -1,10 +1,9 @@
-//! The adapter report: everything the inspector found, in one serialisable body.
-//!
-//! The JSON is a superset of what the interface's LoRA panel already reads
-//! (`tensors`, `rank`, `tags`), so the panel keeps working while the report gains
-//! provenance (`digest`, `file_bytes`), architecture evidence, per-module detail
-//! and the explicit unrecoverable list.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: adapters/report module
+// @purpose: core implementation for adapters/report
+// @timestamp: 2026-12-08
 
+// [`adapters/report`]
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 

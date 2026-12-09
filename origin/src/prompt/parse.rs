@@ -1,13 +1,9 @@
-//! Splitting prose into clauses.
-//!
-//! A clause is the unit the binder works in: `long hair in a high ponytail` is
-//! one clause, and the fact that `long` and `high` are in the same clause as two
-//! different nouns is what lets `tags::read` attach them separately.
-//!
-//! Clauses are split on `,` `;` `.` and newlines only. Prepositions are *not*
-//! split points: `in`, `with` and `on` carry the relations that the graph is
-//! built from, so throwing them away here would lose the hierarchy.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: prompt/parse module
+// @purpose: core implementation for prompt/parse
+// @timestamp: 2026-12-08
 
+// [`prompt/parse`]
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

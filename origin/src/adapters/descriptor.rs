@@ -1,15 +1,9 @@
-//! What an adapter can honestly contribute to ORIGIN.
-//!
-//! A LoRA file contains low-rank matrices for a network ORIGIN does not run. Its
-//! *function* — which colours it favours, what it does to line weight, how it
-//! changes composition — is not stored in the file in any form ORIGIN can execute.
-//! What is stored is measurable: rank, target modules, scale, parameter
-//! distribution, dtype. Those are reported as descriptors with a source and a
-//! confidence.
-//!
-//! The `unrecoverable` list is part of the output, not a footnote. It exists so a
-//! reader cannot mistake "16 style descriptors" for "the LoRA is active".
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: adapters/descriptor module
+// @purpose: core implementation for adapters/descriptor
+// @timestamp: 2026-12-08
 
+// [`adapters/descriptor`]
 use serde::{Deserialize, Serialize};
 
 use super::fingerprint::Architecture;

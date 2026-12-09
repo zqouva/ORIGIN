@@ -1,11 +1,9 @@
-//! Provenance for acquired visual knowledge.
-//!
-//! Every abstraction and every experiment carries where it came from and which
-//! record it descends from. Records are chained: each one's digest includes the
-//! previous digest, so a rewritten line no longer verifies even though the JSON
-//! still parses. This is the same mechanism the L0 ledger uses, applied to the
-//! knowledge store rather than to the substrate's own log.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: knowledge/provenance module
+// @purpose: core implementation for knowledge/provenance
+// @timestamp: 2026-12-08
 
+// [`knowledge/provenance`]
 use serde::{Deserialize, Serialize};
 
 use crate::l0::ledger::canonical_json;

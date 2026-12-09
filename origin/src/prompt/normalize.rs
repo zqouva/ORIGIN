@@ -1,14 +1,9 @@
-//! Normalisation: aliases, counts, and contradictions.
-//!
-//! Two rules, both of which the rest of the pipeline relies on:
-//!
-//! 1. One value per attribute key. When a prompt says `long hair` and `short
-//!    hair`, the higher-weighted clause wins and the contradiction is *recorded*
-//!    rather than silently resolved.
-//! 2. A count is a property of the subject, not another subject: `two
-//!    characters` is one entity with `count: 2` until the composition planner
-//!    splits it, so the graph never contains a half-described duplicate.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: prompt/normalize module
+// @purpose: core implementation for prompt/normalize
+// @timestamp: 2026-12-08
 
+// [`prompt/normalize`]
 use std::collections::BTreeMap;
 
 use super::semantic::Attribute;

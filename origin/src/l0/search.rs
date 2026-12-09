@@ -1,16 +1,9 @@
-//! L0.5 — bounded search.
-//!
-//! The mechanism is bottom-up typed enumeration plus an observational quotient:
-//! candidates that agree on every probe are the same object, so only the
-//! smallest representative is kept. This is what makes the search *complete
-//! within its bound* rather than "whatever the last heuristic generated".
-//!
-//! Deliberate limits, stated so nobody mistakes them for capability:
-//! * the target is a unary function `Nat -> Nat`;
-//! * the space is the typed term language of `term.rs` without `Fix`;
-//! * a candidate is only considered if it is well typed by `check` and
-//!   evaluates on every probe inside the fuel budget.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l0/search module
+// @purpose: core implementation for l0/search
+// @timestamp: 2026-12-08
 
+// [`l0/search`]
 use std::collections::HashMap;
 
 use crate::l0::check::check_closed;

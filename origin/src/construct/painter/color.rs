@@ -1,7 +1,9 @@
-//! Color & Harmony Engine — warm-light / cool-shadow temperature shifting.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: color harmony & temperature shifting
+// @purpose: shift shadows cool and highlights warm
+// @timestamp: 2026-12-08
 
-/// Shift a base linear-RGB colour toward a cool shadow tone (violet/blue bias)
-/// or a warm highlight tone (cream/amber bias).
+// [`temperature & rim tint`]
 pub fn shift_shadow(rgb: [f32; 3], strength: f32) -> [f32; 3] {
     let s = strength.clamp(0.0, 1.0);
     let cool = [0.18, 0.22, 0.42];

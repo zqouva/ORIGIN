@@ -1,9 +1,9 @@
-//! Persistent state: accounts, media, moderation, and the ledger they hang off.
-//!
-//! Everything durable is a record in the evidence ledger. The JSON files here are
-//! *derived views* used for cheap lookups, rebuilt from records where it matters
-//! (accounts keep their own file because a secret hash is state, not evidence).
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: state module
+// @purpose: core implementation for state
+// @timestamp: 2026-12-08
 
+// [`state`]
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

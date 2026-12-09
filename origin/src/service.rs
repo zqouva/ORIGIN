@@ -1,10 +1,9 @@
-//! The route surface.
-//!
-//! The interface in `web/` is the contract: every path below is one the UI
-//! already calls, and the JSON shapes are the ones it already reads. Where the
-//! substrate cannot honestly answer, the route says so with a status and a
-//! reason instead of a plausible-looking body.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: service module
+// @purpose: core implementation for service
+// @timestamp: 2026-12-08
 
+// [`service`]
 use std::sync::Arc;
 
 use serde_json::{json, Value};

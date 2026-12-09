@@ -1,11 +1,9 @@
-//! MSE — Mathematical Synthesis Engine (Non-Neural).
-//!
-//! Continuous image-space synthesis using:
-//! - Ornstein-Uhlenbeck (OU) stochastic bristle trajectories
-//! - Kubelka-Munk two-flux pigment mixing & Beer-Lambert absorption
-//! - Anisotropic diffusion on a wet-pigment concentration field
-//! - Multiscale bristle-bundle deposition onto `crate::raster::Canvas`
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: mathematical synthesis engine
+// @purpose: ou bristle trajectories, kubelka-munk mixing, anisotropic diffusion
+// @timestamp: 2026-12-08
 
+// [`stochastic & pigment physics`]
 use crate::raster::Canvas;
 
 use super::curve::Pt;

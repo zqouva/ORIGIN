@@ -1,16 +1,9 @@
-//! Semantic evaluation.
-//!
-//! Every requirement here is a predicate over the **constructed geometry** or
-//! over what the rasteriser measured, and every one carries the numbers that made
-//! it pass or fail. None of them is a generic image-quality score: a contrast
-//! score cannot establish that a ponytail exists, so there is no contrast score.
-//!
-//! The list is derived from the prompt, not authored per prompt. Say "large red
-//! bow" and a bow requirement appears; say nothing about hair and no hair-style
-//! requirement is invented. Words the lexicon does not know become *failing*
-//! requirements that name the word, which is the honest alternative to quietly
-//! dropping them.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/evaluate module
+// @purpose: core implementation for construct/evaluate
+// @timestamp: 2026-12-08
 
+// [`construct/evaluate`]
 use serde::Serialize;
 
 use crate::prompt::{AttrKey, Category, SemanticIntent};

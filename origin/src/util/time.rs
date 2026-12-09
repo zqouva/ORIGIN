@@ -1,5 +1,9 @@
-//! UTC timestamps without a date-time crate.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: util/time module
+// @purpose: core implementation for util/time
+// @timestamp: 2026-12-08
 
+// [`util/time`]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Days since 1970-01-01 → (year, month, day), Howard Hinnant's civil algorithm.

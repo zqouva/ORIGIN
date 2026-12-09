@@ -1,10 +1,9 @@
-//! L0.6 — the evidence ledger.
-//!
-//! Append-only, hash-chained, torn-tail tolerant. Every higher layer that wants
-//! to claim it *knows* something writes here first: a record is the only proof
-//! that an assertion was ever made, and the chain is the only reason to believe
-//! the file was not edited afterwards.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l0/ledger module
+// @purpose: core implementation for l0/ledger
+// @timestamp: 2026-12-08
 
+// [`l0/ledger`]
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};

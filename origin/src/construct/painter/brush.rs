@@ -1,6 +1,9 @@
-//! Clip-Studio-style Brush Engine: adaptive arc-length sampling, pressure
-//! dynamics, bristle clusters, and soft pigment deposition.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: clip studio style brush engine
+// @purpose: adaptive bezier sampling & pressure-tapered pigment stamps
+// @timestamp: 2026-12-08
 
+// [`brush dynamics & stamping`]
 use crate::construct::curve::Pt;
 use crate::construct::mse::{OuProcess, StochRng};
 use crate::raster::Canvas;
@@ -38,7 +41,7 @@ impl Default for BrushSettings {
     }
 }
 
-/// Evaluate pressure along `t in [0, 1]` with smooth start/end tapering.
+// smooth start/end tablet pressure curve
 pub fn pressure_at(t: f32, taper_start: f32, taper_end: f32) -> f32 {
     let mut p = 1.0f32;
     if taper_start > 1e-4 && t < taper_start {

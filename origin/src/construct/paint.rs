@@ -1,12 +1,9 @@
-//! Colour, paint and the appearance a surface carries.
-//!
-//! Appearance here is a *function of the surface*, not a global filter: a sleeve
-//! is lit from the same direction as the cheek above it, and both are darker on
-//! the side away from the light. The shading model is deliberately small — a
-//! linear or radial field across a region, plus optional ink — because the thing
-//! that was missing was never a shader. A correct silhouette with one gradient
-//! reads more like a drawing than a wrong silhouette with ten.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/paint module
+// @purpose: core implementation for construct/paint
+// @timestamp: 2026-12-08
 
+// [`construct/paint`]
 use super::curve::{Bounds, Pt};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

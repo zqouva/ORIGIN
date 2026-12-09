@@ -1,15 +1,9 @@
-//! Revision: a failed requirement is repaired by changing the construction that
-//! caused it.
-//!
-//! The loop is coordinate ascent over a small set of geometric controls. It is
-//! not a random search and it does not tune a score: each failing requirement has
-//! a repair that acts on the abstraction responsible for it, the frame is
-//! rebuilt and re-evaluated from scratch, and the change is kept only if the set
-//! of satisfied requirements grows (or, at equal count, the measured error
-//! falls). When no repair exists for a failure, the loop stops and says which
-//! failure it could not act on — a bounded, inspectable failure rather than an
-//! unbounded search pretending to be optimisation.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/revise module
+// @purpose: core implementation for construct/revise
+// @timestamp: 2026-12-08
 
+// [`construct/revise`]
 use serde::Serialize;
 
 use super::evaluate::Evaluation;

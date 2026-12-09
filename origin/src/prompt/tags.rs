@@ -1,21 +1,9 @@
-//! The lexicon, and the rule that binds an adjective to a noun.
-//!
-//! This is not a bag of tags. A property word binds to the *nearest noun* in its
-//! clause (preferring a following noun on a tie), so
-//!
-//! ```text
-//! long hair in a high ponytail with a large red bow
-//! ```
-//!
-//! produces three separate bindings — `long`→hair, `high`→ponytail,
-//! `large`/`red`→bow — instead of one lump of properties on the subject. The
-//! binding survives into the intent graph, which is what lets the ponytail be a
-//! child of the hair and the bow a child of the ponytail.
-//!
-//! Everything here is data plus one deterministic scan. There is no model and no
-//! guessing: a word the tables do not contain is reported as unplaced, because a
-//! word the system ignored is a fact about the system.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: prompt/tags module
+// @purpose: core implementation for prompt/tags
+// @timestamp: 2026-12-08
 
+// [`prompt/tags`]
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

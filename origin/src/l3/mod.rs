@@ -1,10 +1,9 @@
-//! L3 — reasoning mechanisms.
-//!
-//! Four mechanisms, each one a function over L0 terms or L1 objects and nothing
-//! more: analogy, composition, abduction, and refinement. There is no scoring
-//! model, no embedding, and no place for a confident sentence — every mechanism
-//! returns a term, a ranking, or a refusal.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: l3/mod module
+// @purpose: core implementation for l3/mod
+// @timestamp: 2026-12-08
 
+// [`l3/mod`]
 use crate::l0::eval::{behaviour, eval};
 use crate::l0::term::{Prim, Term, Ty};
 use crate::l0::trace::Trace;

@@ -1,16 +1,9 @@
-//! The rasteriser.
-//!
-//! Surfaces are filled in painter's order with a non-zero winding rule, at a
-//! supersampled resolution, then box-filtered down. Two things follow from that:
-//! a contour is as smooth as the cubic that defines it (no polygon facets), and
-//! overdraw is composited instead of unioned, so an arm in front of a torso
-//! leaves the torso's contour intact behind it.
-//!
-//! It also reports *how much of the frame each role actually covers*. That
-//! number is measured here rather than asserted by the stage that drew the
-//! surface, which is what lets the evaluator say "the rain is not visible"
-//! without trusting the weather operator's own opinion.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: construct/render module
+// @purpose: core implementation for construct/render
+// @timestamp: 2026-12-08
 
+// [`construct/render`]
 use std::collections::BTreeMap;
 
 use super::curve::{Affine, Path, Pt};

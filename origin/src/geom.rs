@@ -1,14 +1,9 @@
-//! Shared 2-D geometry.
-//!
-//! Image space is normalised: `x` and `y` are both in `[0, 1]`, `y` points down.
-//! Every stage between the intent graph and the raster speaks this vocabulary, so
-//! a region proposed by the composition planner means the same thing to the
-//! structure solver and to the evaluator.
-//!
-//! This module is deliberately named `geom` and not `core`: a module called
-//! `core` shadows the `core` crate inside this crate, and the confusion is not
-//! worth the tidier name.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: geom module
+// @purpose: core implementation for geom
+// @timestamp: 2026-12-08
 
+// [`geom`]
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

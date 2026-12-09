@@ -1,16 +1,9 @@
-//! Safetensors parsing.
-//!
-//! The format is a little-endian `u64` header length, a JSON header mapping
-//! tensor names to `{dtype, shape, data_offsets}`, then the tensor bytes. There is
-//! no magic number, so validation *is* the parser: a length that overruns the
-//! file, an offset outside the data section, overlapping ranges, a byte range that
-//! does not match the declared shape, or an unknown dtype are all rejected with
-//! the tensor named.
-//!
-//! Nothing here executes or interprets weights. It produces typed byte ranges,
-//! which is what every later question (is this a LoRA? which architecture?) is
-//! answered from.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: adapters/safetensors module
+// @purpose: core implementation for adapters/safetensors
+// @timestamp: 2026-12-08
 
+// [`adapters/safetensors`]
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

@@ -1,5 +1,9 @@
-//! Colour and scalar buffers.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: raster/buffer module
+// @purpose: core implementation for raster/buffer
+// @timestamp: 2026-12-08
 
+// [`raster/buffer`]
 use crate::geom::{Rect, Vec2};
 use crate::image::Rgb;
 

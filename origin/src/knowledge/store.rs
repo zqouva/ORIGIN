@@ -1,17 +1,9 @@
-//! The knowledge store: append-only, chained, per-feature versioned.
-//!
-//! Format is one JSON record per line:
-//!
-//! ```text
-//!   {"seq":0,"prev":"genesis","kind":"promote","body":{...},"hash":"..."}
-//! ```
-//!
-//! Nothing is ever rewritten. A rollback appends a record that points at an older
-//! version; the older version's own record stays exactly as it was, so the history
-//! of what was believed and when is still readable. A line that fails to parse or
-//! whose digest does not match is skipped and counted, not repaired: silently
-//! accepting a damaged record is how a knowledge base starts lying.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: knowledge/store module
+// @purpose: core implementation for knowledge/store
+// @timestamp: 2026-12-08
 
+// [`knowledge/store`]
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};

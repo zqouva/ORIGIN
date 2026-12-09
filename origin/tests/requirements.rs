@@ -1,9 +1,9 @@
-//! The architectural requirements, as executable claims.
-//!
-//! Every test here is a property the directive asked for and that a future change
-//! could quietly break. They are written against the public surface, so they
-//! cannot be satisfied by a private helper that the pipeline does not use.
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: tests/requirements module
+// @purpose: core implementation for tests/requirements
+// @timestamp: 2026-12-08
 
+// [`tests/requirements`]
 use std::collections::BTreeSet;
 
 use origin::construct::{solve, Pt};

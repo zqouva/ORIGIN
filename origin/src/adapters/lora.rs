@@ -1,16 +1,9 @@
-//! LoRA decomposition inspection.
-//!
-//! A LoRA adapter is a set of low-rank updates `ΔW = scale · B·A`. The file does
-//! not contain `ΔW`; it contains `A` (down), `B` (up) and often an `alpha` scalar.
-//! This module pairs those tensors per target module, reads rank and dimensions
-//! from the declared shapes, reads `alpha` when it is present, and reports pairs
-//! whose shapes contradict each other instead of guessing.
-//!
-//! It does not multiply the matrices. A 4-bit or bf16 adapter's delta is millions
-//! of numbers whose *meaning* is a behaviour of a network ORIGIN does not run;
-//! reporting its rank and scale is defensible, reconstructing a "style" from it is
-//! not (see `descriptor`).
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: adapters/lora module
+// @purpose: core implementation for adapters/lora
+// @timestamp: 2026-12-08
 
+// [`adapters/lora`]
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
