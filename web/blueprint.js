@@ -19,4 +19,21 @@ export class CleanBlueprint {
   connectBus(fromLane, toLane, type = "Signal") {
     this.buses.push({ fromLane, toLane, type });
   }
+
+  // convert visual node graph into executable ctt x origin rust/cou code
+  toCttOriginCode() {
+    const lines = [
+      `// generated from CleanBlueprint: ${this.name}`,
+      `use crate::construct::rva::{OperatorGraph, OpNode};`,
+      `pub fn build_graph() -> OperatorGraph {`,
+      `    let mut g = OperatorGraph::default();`,
+    ];
+    for (const [lane, nodes] of this.lanes.entries()) {
+      for (const n of nodes) {
+        lines.push(`    g.push(OpNode::new("${lane}:${n.id || "op"}", "${n.kind || "cou"}"));`);
+      }
+    }
+    lines.push(`    g`, `}`);
+    return lines.join("\n");
+  }
 }
