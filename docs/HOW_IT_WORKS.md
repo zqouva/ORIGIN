@@ -10,7 +10,7 @@ so basically the whole idea here is to build an image generator that doesnt use 
 - **igr (iterative generative reconstruction)**: solves layout constraints (`above`, `separated`, `within`) and fixes broken parts.
 - **mse + painter**: the actual math painting engine. no flat polygons—just continuous curves, bristle strokes, pigment mixing, and layered shading.
 
-## the math (kept simple)
+## the math (simplified)
 
 - **ornstein-uhlenbeck (ou) process** (`dX = -lambda * X dt + sigma dW`, from physics/brownian motion): gives brush strokes natural hand wobble that still pulls back toward the line so it doesnt go crazy.
 - **kubelka-munk mixing** (`R = 1 + K/S - sqrt((K/S)^2 + 2*K/S)`, from 1931 paint optics): mixes paint colors the way real pigment absorbs and scatters light instead of muddy rgb averaging.
