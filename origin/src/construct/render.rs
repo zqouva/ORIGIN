@@ -401,3 +401,14 @@ mod tests {
         assert!(r.get(58, 58)[0] < 60, "outside the triangle is not");
     }
 }
+
+/// Layered VISCERA v2 entry point bridging `PainterPipeline` + `render_anime_eye`.
+pub fn render_viscera_v2(w: usize, h: usize, prompt: &str, seed: u64) -> crate::raster::Canvas {
+    crate::construct::painter::pipeline::PainterPipeline::execute(
+        w,
+        h,
+        prompt,
+        [0.92, 0.90, 0.86],
+        seed,
+    )
+}
