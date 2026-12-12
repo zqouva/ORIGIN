@@ -15,6 +15,48 @@ pub struct PosterText {
     pub ink_jitter: f32,
 }
 
+impl PosterText {
+    /// Convert each character into stroke segments (drawn with brush, not system fonts).
+    pub fn stroke_segments(&self) -> Vec<(Pt, Pt)> {
+        let mut segs = Vec::new();
+        let s = self.size_px;
+        for (idx, ch) in self.text.chars().enumerate() {
+            let x = self.origin.x + idx as f32 * s * 0.72;
+            let y = self.origin.y;
+            match ch.to_ascii_uppercase() {
+                'M' => {
+                    segs.push((Pt::new(x, y + s), Pt::new(x, y)));
+                    segs.push((Pt::new(x, y), Pt::new(x + s * 0.3, y + s * 0.5)));
+                    segs.push((Pt::new(x + s * 0.3, y + s * 0.5), Pt::new(x + s * 0.6, y)));
+                    segs.push((Pt::new(x + s * 0.6, y), Pt::new(x + s * 0.6, y + s)));
+                }
+                'E' => {
+                    segs.push((Pt::new(x, y), Pt::new(x, y + s)));
+                    segs.push((Pt::new(x, y), Pt::new(x + s * 0.5, y)));
+                    segs.push((Pt::new(x, y + s * 0.5), Pt::new(x + s * 0.4, y + s * 0.5)));
+                    segs.push((Pt::new(x, y + s), Pt::new(x + s * 0.5, y + s)));
+                }
+                'O' => {
+                    segs.push((Pt::new(x, y), Pt::new(x + s * 0.5, y)));
+                    segs.push((Pt::new(x + s * 0.5, y), Pt::new(x + s * 0.5, y + s)));
+                    segs.push((Pt::new(x + s * 0.5, y + s), Pt::new(x, y + s)));
+                    segs.push((Pt::new(x, y + s), Pt::new(x, y)));
+                }
+                'W' => {
+                    segs.push((Pt::new(x, y), Pt::new(x + s * 0.15, y + s)));
+                    segs.push((Pt::new(x + s * 0.15, y + s), Pt::new(x + s * 0.3, y + s * 0.5)));
+                    segs.push((Pt::new(x + s * 0.3, y + s * 0.5), Pt::new(x + s * 0.45, y + s)));
+                    segs.push((Pt::new(x + s * 0.45, y + s), Pt::new(x + s * 0.6, y)));
+                }
+                _ => {
+                    segs.push((Pt::new(x, y + s), Pt::new(x + s * 0.4, y)));
+                }
+            }
+        }
+        segs
+    }
+}
+
 // [`full_body_rig`]
 #[derive(Clone, Debug)]
 pub struct FullBodyRig {
