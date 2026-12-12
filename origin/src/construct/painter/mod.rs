@@ -9,6 +9,7 @@ pub mod color;
 pub mod eyes_and_hair;
 pub mod post;
 pub mod shading;
+pub mod styles;
 
 use crate::raster::Canvas;
 
