@@ -135,3 +135,29 @@ pub fn draw_cubic(
         );
     }
 }
+
+// [`bristle_cluster`]
+/// Multi-bristle directional stamp aligned along stroke tangent `(tx, ty)`.
+pub fn stamp_bristle_cluster(
+    canvas: &mut Canvas,
+    center: Pt,
+    tangent: Pt,
+    radius: f32,
+    rgb: [f32; 3],
+    opacity: f32,
+    bristle_count: usize,
+    seed: u64,
+) {
+    let mut rng = StochRng::new(seed);
+    let nx = -tangent.y;
+    let ny = tangent.x;
+    let n = bristle_count.max(3);
+    for i in 0..n {
+        let u = (i as f32 / (n - 1) as f32) * 2.0 - 1.0;
+        let offset = u * radius * 0.65 + (rng.next_f32() - 0.5) * radius * 0.2;
+        let bx = center.x + nx * offset;
+        let by = center.y + ny * offset;
+        let br = (radius * 0.28 * (1.0 - 0.35 * u.abs())).max(0.6);
+        stamp(canvas, Pt::new(bx, by), br, rgb, opacity * (0.7 + 0.3 * rng.next_f32()), 0.5, BrushTip::BristleFlat);
+    }
+}
