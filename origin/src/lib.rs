@@ -55,3 +55,5 @@ pub fn serve(port: u16) -> Result<(), String> {
     net::http::serve(port, move |req| service::handle(&app, req))
         .map_err(|e| format!("cannot listen on :{port}: {e}"))
 }
+
+pub mod subtypes;
