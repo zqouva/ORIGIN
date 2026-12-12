@@ -6,6 +6,8 @@
 // [`layers & blend modes`]
 pub mod brush;
 pub mod color;
+pub mod eyes_and_hair;
+pub mod post;
 pub mod shading;
 
 use crate::raster::Canvas;
