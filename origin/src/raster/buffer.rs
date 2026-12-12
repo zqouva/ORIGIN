@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: raster/buffer module
 // @purpose: core implementation for raster/buffer
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`raster/buffer`]
 use crate::geom::{Rect, Vec2};

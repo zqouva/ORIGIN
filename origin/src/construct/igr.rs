@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: iterative generative reconstruction
 // @purpose: solve visual_graph spatial constraints & diagnose errors
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`layout constraint solver`]
 use std::collections::BTreeMap;

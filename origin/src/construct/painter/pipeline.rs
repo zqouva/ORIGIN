@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: unified 7-stage painter pipeline bridging cvr, shading, brushes, styles & post
 // @purpose: single entry point for tsubaki-1 quality rendering in rust
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-12
 
 // [`unified_painter_pipeline`]
 use super::color::shift_shadow;

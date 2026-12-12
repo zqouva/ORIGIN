@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: geom module
 // @purpose: core implementation for geom
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`geom`]
 use serde::{Deserialize, Serialize};

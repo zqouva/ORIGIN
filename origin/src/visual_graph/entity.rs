@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: visual_graph/entity module
 // @purpose: core implementation for visual_graph/entity
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`visual_graph/entity`]
 use std::collections::BTreeMap;

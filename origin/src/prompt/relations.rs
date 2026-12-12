@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: prompt/relations module
 // @purpose: core implementation for prompt/relations
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`prompt/relations`]
 use serde::{Deserialize, Serialize};

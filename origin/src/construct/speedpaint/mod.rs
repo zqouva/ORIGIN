@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: ibispaint-x style speedpaint playback, layer modes, undo/lasso & timelapse recorder
 // @purpose: replicate real human digital artist workflow in rust
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-12
 
 // [`speedpaint_actions_and_layers`]
 use crate::raster::Canvas;

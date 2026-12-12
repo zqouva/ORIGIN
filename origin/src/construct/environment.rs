@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/environment module
 // @purpose: core implementation for construct/environment
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/environment`]
 use super::curve::{Path, Pt};

@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: render/mod module
 // @purpose: core implementation for render/mod
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`render/mod`]
 use crate::image::{self, Rgb};

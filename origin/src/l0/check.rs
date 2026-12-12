@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: l0/check module
 // @purpose: core implementation for l0/check
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`l0/check`]
 use crate::l0::term::{Term, Ty};

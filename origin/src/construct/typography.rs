@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: poster typography & full-body contrapposto rig for viscera
 // @purpose: render hand-inked lettering alongside full-body dynamic poses
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-12
 
 // [`poster_typography`]
 use crate::construct::curve::Pt;

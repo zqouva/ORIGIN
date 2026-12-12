@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: 100 procedural math, sdf, color, curve & painterly operators
 // @purpose: expand viscera's constructive visual computation library
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-12
 
 // [`math_and_sdf_ops`]
 pub fn clamp01(x: f32) -> f32 { x.clamp(0.0, 1.0) }

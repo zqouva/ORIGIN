@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: l3/mod module
 // @purpose: core implementation for l3/mod
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`l3/mod`]
 use crate::l0::eval::{behaviour, eval};

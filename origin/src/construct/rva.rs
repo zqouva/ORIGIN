@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: recursive visual acquisition
 // @purpose: store versioned, parameterised visual procedures
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`procedure registry`]
 use std::collections::BTreeMap;

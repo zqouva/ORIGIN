@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/evaluate module
 // @purpose: core implementation for construct/evaluate
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/evaluate`]
 use serde::Serialize;

@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: clip studio style brush engine
 // @purpose: adaptive bezier sampling & pressure-tapered pigment stamps
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`brush dynamics & stamping`]
 use crate::construct::curve::Pt;

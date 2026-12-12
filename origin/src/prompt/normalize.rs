@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: prompt/normalize module
 // @purpose: core implementation for prompt/normalize
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`prompt/normalize`]
 use std::collections::BTreeMap;

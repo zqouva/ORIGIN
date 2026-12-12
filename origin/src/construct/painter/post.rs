@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: post-processing pipeline (aces tone map, soft bloom, paper tooth, 2x ssaa downsample)
 // @purpose: polish final painterly output without muddy/greasy artifacts
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-12
 
 // [`post_processing`]
 use crate::raster::Canvas;

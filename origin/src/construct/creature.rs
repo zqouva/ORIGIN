@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/creature module
 // @purpose: core implementation for construct/creature
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/creature`]
 use crate::prompt::{AttrKey, Subject};

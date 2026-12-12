@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: prompt/semantic module
 // @purpose: core implementation for prompt/semantic
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`prompt/semantic`]
 use std::collections::BTreeMap;

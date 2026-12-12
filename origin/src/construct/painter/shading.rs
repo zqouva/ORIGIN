@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: 2.5d form & lighting shader
 // @purpose: cel+soft terminator shading with fresnel rim light
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`2.5d normal & rim shading`]
 use super::color::{rim_tint, shift_highlight, shift_shadow};

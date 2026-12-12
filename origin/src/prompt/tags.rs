@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: prompt/tags module
 // @purpose: core implementation for prompt/tags
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`prompt/tags`]
 use serde::{Deserialize, Serialize};

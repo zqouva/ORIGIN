@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: adapters/report module
 // @purpose: core implementation for adapters/report
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`adapters/report`]
 use serde::{Deserialize, Serialize};

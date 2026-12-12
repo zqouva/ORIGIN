@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: rigorous math engine (catmull-rom, sdfs, structure tensor, kubelka-munk, verlet)
 // @purpose: supply exact mathematical primitives for viscera rendering & physics
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-12
 
 // [`splines_and_sdfs`]
 use crate::construct::curve::Pt;

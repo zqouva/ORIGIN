@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: mathematical synthesis engine
 // @purpose: ou bristle trajectories, kubelka-munk mixing, anisotropic diffusion
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`stochastic & pigment physics`]
 use crate::raster::Canvas;

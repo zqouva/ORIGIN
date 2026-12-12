@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: util/sha256 module
 // @purpose: core implementation for util/sha256
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`util/sha256`]
 const K: [u32; 64] = [

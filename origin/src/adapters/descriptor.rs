@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: adapters/descriptor module
 // @purpose: core implementation for adapters/descriptor
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`adapters/descriptor`]
 use serde::{Deserialize, Serialize};

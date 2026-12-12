@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: multi-style rendering passes (cel anime, oil, watercolor, ink, gouache, pastel)
 // @purpose: support all major illustration styles in viscera
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-12
 
 // [`style_presets`]
 use crate::construct::mse::StochRng;

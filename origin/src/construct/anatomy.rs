@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/anatomy module
 // @purpose: core implementation for construct/anatomy
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/anatomy`]
 pub fn profile_at(knots: &[(f32, f32)], t: f32) -> f32 {

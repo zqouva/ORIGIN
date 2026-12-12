@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: util/b64 module
 // @purpose: core implementation for util/b64
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`util/b64`]
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

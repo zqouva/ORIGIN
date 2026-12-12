@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: multi-layer anime eye & specular hair ribbon synthesis
 // @purpose: render expressive anime eyes (iris gradient, catchlights, lashes) & hair highlights
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-12
 
 // [`anime_eyes_and_hair`]
 use crate::construct::curve::Pt;

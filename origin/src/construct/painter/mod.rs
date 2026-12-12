@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: modular clip-studio-style painting engine
 // @purpose: replace flat polygon fills with layered painterly compositing
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`layers & blend modes`]
 pub mod brush;

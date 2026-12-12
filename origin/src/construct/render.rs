@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/render module
 // @purpose: core implementation for construct/render
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/render`]
 use std::collections::BTreeMap;
