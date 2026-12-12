@@ -16,6 +16,7 @@ pub mod mse;
 pub mod paint;
 pub mod painter;
 pub mod pra;
+pub mod speedpaint;
 pub mod render;
 pub mod revise;
 pub mod rva;
