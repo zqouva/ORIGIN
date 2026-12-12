@@ -7,6 +7,7 @@
 pub mod brush;
 pub mod color;
 pub mod eyes_and_hair;
+pub mod math_engine;
 pub mod ops100;
 pub mod pipeline;
 pub mod post;
