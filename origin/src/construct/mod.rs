@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/mod module
 // @purpose: core implementation for construct/mod
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/mod`]
 pub mod anatomy;
@@ -16,6 +16,7 @@ pub mod mse;
 pub mod paint;
 pub mod painter;
 pub mod pra;
+pub mod speedpaint;
 pub mod render;
 pub mod revise;
 pub mod rva;

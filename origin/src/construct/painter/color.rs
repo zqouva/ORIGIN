@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: color harmony & temperature shifting
 // @purpose: shift shadows cool and highlights warm
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`temperature & rim tint`]
 pub fn shift_shadow(rgb: [f32; 3], strength: f32) -> [f32; 3] {

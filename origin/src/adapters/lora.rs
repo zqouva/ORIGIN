@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: adapters/lora module
 // @purpose: core implementation for adapters/lora
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`adapters/lora`]
 use std::collections::{BTreeMap, BTreeSet};

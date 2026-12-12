@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: lib module
 // @purpose: core implementation for lib
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`lib`]
 use std::path::PathBuf;
@@ -55,3 +55,5 @@ pub fn serve(port: u16) -> Result<(), String> {
     net::http::serve(port, move |req| service::handle(&app, req))
         .map_err(|e| format!("cannot listen on :{port}: {e}"))
 }
+
+pub mod subtypes;

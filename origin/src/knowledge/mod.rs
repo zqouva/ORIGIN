@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: knowledge/mod module
 // @purpose: core implementation for knowledge/mod
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`knowledge/mod`]
 pub mod abstraction;

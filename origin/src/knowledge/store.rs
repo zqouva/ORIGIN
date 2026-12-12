@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: knowledge/store module
 // @purpose: core implementation for knowledge/store
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`knowledge/store`]
 use std::collections::BTreeMap;

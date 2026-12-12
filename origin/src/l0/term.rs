@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: l0/term module
 // @purpose: core implementation for l0/term
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`l0/term`]
 use std::fmt;

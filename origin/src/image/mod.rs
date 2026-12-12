@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: image/mod module
 // @purpose: core implementation for image/mod
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`image/mod`]
 use serde::Serialize;

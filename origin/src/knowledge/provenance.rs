@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: knowledge/provenance module
 // @purpose: core implementation for knowledge/provenance
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`knowledge/provenance`]
 use serde::{Deserialize, Serialize};

@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: constructive visual representation
 // @purpose: hold scene graph, topology, 2.5d materials, and lights
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`scene graph & materials`]
 use std::collections::BTreeMap;

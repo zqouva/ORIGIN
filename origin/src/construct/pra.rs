@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: painterly rendering architecture
 // @purpose: 7-stage speedpaint state & composable style profiles
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`speedpaint stages & style`]
 use serde::{Deserialize, Serialize};

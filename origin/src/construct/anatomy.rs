@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/anatomy module
 // @purpose: core implementation for construct/anatomy
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/anatomy`]
 pub fn profile_at(knots: &[(f32, f32)], t: f32) -> f32 {
@@ -212,4 +212,25 @@ mod tests {
         let lmax = l.iter().map(|p| p.0).fold(f32::MIN, f32::max);
         assert!(lmax < 0.11, "left foot mirrors: {lmax}");
     }
+}
+
+// articulated 5-finger anime hand with metacarpal palm & 3-phalanx taper
+pub fn hand_outline_articulated(wrist: Pt, scale: f32, angle: f32) -> Vec<Pt> {
+    let ca = angle.cos();
+    let sa = angle.sin();
+    let rot = |dx: f32, dy: f32| {
+        Pt::new(
+            wrist.x + (dx * ca - dy * sa) * scale,
+            wrist.y + (dx * sa + dy * ca) * scale,
+        )
+    };
+    let raw = [
+        (-0.22, 0.0), (-0.34, -0.25), (-0.52, -0.45), (-0.44, -0.52), (-0.24, -0.35),
+        (-0.22, -0.65), (-0.26, -0.95), (-0.18, -0.96), (-0.12, -0.66),
+        (-0.06, -0.68), (-0.06, -1.05), (0.02, -1.05), (0.04, -0.68),
+        (0.10, -0.66), (0.14, -0.98), (0.21, -0.96), (0.18, -0.64),
+        (0.24, -0.58), (0.32, -0.82), (0.38, -0.79), (0.28, -0.48),
+        (0.22, 0.0),
+    ];
+    raw.iter().map(|&(dx, dy)| rot(dx, dy)).collect()
 }

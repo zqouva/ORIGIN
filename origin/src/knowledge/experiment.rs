@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: knowledge/experiment module
 // @purpose: core implementation for knowledge/experiment
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`knowledge/experiment`]
 use std::collections::BTreeMap;

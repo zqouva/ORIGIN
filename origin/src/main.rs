@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: main module
 // @purpose: core implementation for main
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`main`]
 fn main() {

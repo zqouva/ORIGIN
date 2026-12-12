@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: prompt/mod module
 // @purpose: core implementation for prompt/mod
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`prompt/mod`]
 pub mod normalize;

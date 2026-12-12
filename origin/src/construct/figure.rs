@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/figure module
 // @purpose: core implementation for construct/figure
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/figure`]
 use std::collections::BTreeMap;

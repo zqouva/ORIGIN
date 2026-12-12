@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/curve module
 // @purpose: core implementation for construct/curve
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/curve`]
 use serde::{Deserialize, Serialize};

@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: adapters/mod module
 // @purpose: core implementation for adapters/mod
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`adapters/mod`]
 pub mod descriptor;

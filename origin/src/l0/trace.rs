@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: l0/trace module
 // @purpose: core implementation for l0/trace
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`l0/trace`]
 use serde::{Deserialize, Serialize};

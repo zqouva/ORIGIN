@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: visual_graph/relationship module
 // @purpose: core implementation for visual_graph/relationship
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`visual_graph/relationship`]
 use serde::{Deserialize, Serialize};

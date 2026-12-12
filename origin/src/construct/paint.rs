@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/paint module
 // @purpose: core implementation for construct/paint
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/paint`]
 use super::curve::{Bounds, Pt};

@@ -1,7 +1,7 @@
 // @author: zqouva/makellik/sacredludt/anthropophagomania
 // @description: construct/render module
 // @purpose: core implementation for construct/render
-// @timestamp: 2026-12-08
+// @timestamp: 2026-12-11
 
 // [`construct/render`]
 use std::collections::BTreeMap;
@@ -400,4 +400,15 @@ mod tests {
         assert!(r.get(30, 10)[0] > 200, "inside the triangle is filled");
         assert!(r.get(58, 58)[0] < 60, "outside the triangle is not");
     }
+}
+
+/// Layered VISCERA v2 entry point bridging `PainterPipeline` + `render_anime_eye`.
+pub fn render_viscera_v2(w: usize, h: usize, prompt: &str, seed: u64) -> crate::raster::Canvas {
+    crate::construct::painter::pipeline::PainterPipeline::execute(
+        w,
+        h,
+        prompt,
+        [0.92, 0.90, 0.86],
+        seed,
+    )
 }
