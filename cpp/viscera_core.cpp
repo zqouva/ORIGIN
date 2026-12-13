@@ -54,3 +54,41 @@ Vec3 shade_cel_soft(Vec3 base, Vec3 n, Vec3 l, Vec3 rim, float sharpness) {
 }
 
 } // namespace viscera
+
+// [`c_abi_for_python`]
+extern "C" {
+
+viscera::Canvas* viscera_canvas_new(int w, int h) {
+    return new viscera::Canvas(w, h);
+}
+
+void viscera_canvas_free(viscera::Canvas* c) {
+    delete c;
+}
+
+void viscera_fill_circle(viscera::Canvas* c, float cx, float cy, float r, float cr, float cg, float cb, float a) {
+    if (!c) return;
+    int x0 = std::max(0, (int)std::floor(cx - r));
+    int x1 = std::min(c->w - 1, (int)std::ceil(cx + r));
+    int y0 = std::max(0, (int)std::floor(cy - r));
+    int y1 = std::min(c->h - 1, (int)std::ceil(cy + r));
+    float r2 = r * r;
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            float dx = x - cx, dy = y - cy;
+            if (dx * dx + dy * dy <= r2) {
+                c->blend_pixel(x, y, {cr, cg, cb}, a);
+            }
+        }
+    }
+}
+
+void viscera_finish_aces(viscera::Canvas* c, float tooth) {
+    if (c) c->finish_aces(tooth);
+}
+
+const float* viscera_canvas_rgb(const viscera::Canvas* c) {
+    return c ? c->rgb.data() : nullptr;
+}
+
+} // extern "C"

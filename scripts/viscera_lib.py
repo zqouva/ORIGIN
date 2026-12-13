@@ -1,0 +1,42 @@
+# @author: zqouva/makellik/sacredludt/anthropophagomania
+# @description: custom python ctypes wrapper around c++20 libviscera.so
+# @purpose: let python orchestrate prompts while c++20 executes all art math & rasterization
+# @timestamp: 2026-12-08
+
+import ctypes, pathlib
+import numpy as np
+
+_LIB_PATH = pathlib.Path(__file__).resolve().parent.parent / "cpp" / "libviscera.so"
+_lib = ctypes.CDLL(str(_LIB_PATH))
+
+_lib.viscera_canvas_new.argtypes = [ctypes.c_int, ctypes.c_int]
+_lib.viscera_canvas_new.restype = ctypes.c_void_p
+_lib.viscera_canvas_free.argtypes = [ctypes.c_void_p]
+_lib.viscera_fill_circle.argtypes = [
+    ctypes.c_void_p, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+]
+_lib.viscera_finish_aces.argtypes = [ctypes.c_void_p, ctypes.c_float]
+_lib.viscera_canvas_rgb.argtypes = [ctypes.c_void_p]
+_lib.viscera_canvas_rgb.restype = ctypes.POINTER(ctypes.c_float)
+
+class VisceraCanvas:
+    def __init__(self, w: int, h: int):
+        self.w, self.h = w, h
+        self._ptr = _lib.viscera_canvas_new(w, h)
+
+    def fill_circle(self, cx: float, cy: float, r: float, rgb, a: float = 1.0):
+        _lib.viscera_fill_circle(self._ptr, cx, cy, r, rgb[0], rgb[1], rgb[2], a)
+
+    def finish_aces(self, tooth: float = 0.015):
+        _lib.viscera_finish_aces(self._ptr, tooth)
+
+    def to_numpy(self) -> np.ndarray:
+        ptr = _lib.viscera_canvas_rgb(self._ptr)
+        arr = np.ctypeslib.as_array(ptr, shape=(self.h, self.w, 3))
+        return (np.clip(arr, 0.0, 1.0) * 255).astype(np.uint8)
+
+    def __del__(self):
+        if getattr(self, "_ptr", None):
+            _lib.viscera_canvas_free(self._ptr)
+            self._ptr = None
