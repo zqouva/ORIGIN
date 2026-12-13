@@ -3,11 +3,13 @@
 # @purpose: give the pde score-pull a real painting to crystallise instead of flat polygons
 # @timestamp: 2026-12-08
 
-import ctypes, hashlib, math, pathlib
+import ctypes, hashlib, math, pathlib, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+from context_ir import compile_ir
 LIB = ROOT / "cpp" / "libpde.so"
 
 # [`colour`]
@@ -71,20 +73,29 @@ def curve(p0, p1, p2, steps=24):
             for t in [i / steps for i in range(steps + 1)]]
 
 # [`guide_v2`]
-def guide(w=480, h=640, S=2):
+def guide(ir=None, w=480, h=640, S=2):
     W, H = w * S, h * S
     size = (W, H)
+    ir = ir or compile_ir("veil girl with blue tiger, moonlight, ink, melancholy")
+    PAL, MOOD_, SUBJ = ir["palette"], ir["mood"], ir["subject"]
+    COMP = ir["companion"]
+    def rgb255(c):
+        return tuple(int(round(255 * v)) for v in c)
+    KEY, RIM, BG = rgb255(PAL["key"]), rgb255(PAL["rim"]), PAL["bg"]
+    HAIRC = rgb255(SUBJ["hair"])
     y, x = np.mgrid[0:H, 0:W].astype(np.float32) / float(H)
+    bgv = np.array(BG, dtype=np.float32)
+    ramp = (1.0 - y) ** 1.15
     base = np.stack([
-        np.clip(0.055 + 0.10 * (1 - y), 0, 1) - 0.02 * x,
-        np.clip(0.075 + 0.13 * (1 - y), 0, 1) - 0.02 * x,
-        np.clip(0.105 + 0.16 * (1 - y), 0, 1) - 0.02 * x,
+        np.clip(bgv[0] + (0.10 + 0.18 * PAL["warmth"]) * ramp, 0, 1),
+        np.clip(bgv[1] + (0.11 + 0.14 * PAL["warmth"]) * ramp, 0, 1),
+        np.clip(bgv[2] + (0.13 + 0.06 * PAL["warmth"]) * ramp, 0, 1),
     ], axis=-1).astype(np.float32)
 
     glow = mask(size, lambda d: (
         d.ellipse([W*0.16, -H*0.06, W*0.90, H*0.52], fill=110),
         d.ellipse([W*0.26, H*0.02, W*0.78, H*0.42], fill=90)), blur=90 * S)
-    base = comp(base, (120, 178, 202), glow, 0.55)
+    base = comp(base, KEY, glow, 0.45 + 0.25 * PAL["warmth"])
 
     # ---- veil: soft cloth with folds ----
     veil = mask(size, lambda d: d.polygon(
@@ -98,7 +109,7 @@ def guide(w=480, h=640, S=2):
                                         fill=255, width=int(7*S)) for i in range(6)], blur=9 * S)
     veil_shade = lambert(veil, -0.55, -0.62, 0.38) * (1.0 - 0.22 * fold) * (1.0 - 0.30 * hem)
     base = comp(base, (206, 220, 232), veil, 0.60, veil_shade)
-    base = comp(base, (250, 253, 255), rim(veil, int(2*S)), 0.55)
+    base = comp(base, RIM, rim(veil, int(2*S)), ir['lighting']['rim_strength'])
 
     # ---- torso under the veil ----
     body = mask(size, lambda d: d.polygon(
@@ -155,7 +166,7 @@ def guide(w=480, h=640, S=2):
     lock_m = np.array(locks.filter(ImageFilter.GaussianBlur(1.2 * S)), dtype=np.float32) / 255.0
     hair_m = np.clip(np.maximum(crown, lock_m), 0, 1)
     hshade = lambert(hair_m, -0.5, -0.7, 0.35)
-    base = comp(base, (44, 70, 112), hair_m, 0.97, hshade)
+    base = comp(base, HAIRC, hair_m, 0.97, hshade)
     strand = Image.new("L", size, 0)
     sd = ImageDraw.Draw(strand)
     for i, (hx, depth) in enumerate([(0.304, 0.775), (0.318, 0.685), (0.334, 0.515),
@@ -164,23 +175,31 @@ def guide(w=480, h=640, S=2):
         pts = curve((W*(hx + 0.004), H*0.150), (W*(hx + sway + 0.003), H*0.410),
                     (W*(hx + sway*2.2 + 0.002), H*depth), 30)
         lock(sd, pts, 3.0 * S, 255)
-    base = comp(base, (126, 166, 208), np.array(strand.filter(ImageFilter.GaussianBlur(S)), np.float32)/255.0, 0.55)
+    hair_hi = tuple(min(255, int(c * 1.75 + 60)) for c in HAIRC)
+    base = comp(base, hair_hi, np.array(strand.filter(ImageFilter.GaussianBlur(S)), np.float32)/255.0, 0.55)
 
     # ---- blue tiger, crouched ----
-    tx, ty = W*0.745, H*0.640
-    body_m = mask(size, lambda d: d.ellipse([tx - W*0.115, ty - H*0.045, tx + W*0.115, ty + H*0.190], fill=255), blur=2 * S)
-    haunch = mask(size, lambda d: d.ellipse([tx - W*0.135, ty + H*0.010, tx - W*0.020, ty + H*0.170], fill=255), blur=6 * S)
-    base = comp(base, (34, 92, 138), body_m, 1.0, lambert(body_m, -0.4, -0.62, 0.52))
-    base = comp(base, (120, 186, 220), rim(body_m, int(2*S)) * body_m, 0.42)
+    if COMP:
+        tx, ty = (W*0.755 if COMP["position"] == "right" else W*0.245), H*(0.795 - COMP["scale"] * 0.36)
+        cc, ce = rgb255(COMP["coat"]), rgb255(COMP["eye"])
+        cs = COMP["scale"] / 0.42
+    else:
+        tx, ty, cc, ce, cs = -9999, -9999, (0, 0, 0), (0, 0, 0), 0.0
+    body_m = mask(size, lambda d: d.ellipse([tx - W*0.115*cs, ty - H*0.045*cs, tx + W*0.115*cs, ty + H*0.190*cs], fill=255), blur=2 * S) if cs > 0 else np.zeros((H, W), np.float32)
+    haunch = mask(size, lambda d: d.ellipse([tx - W*0.135*cs, ty + H*0.010*cs, tx - W*0.020*cs, ty + H*0.170*cs], fill=255), blur=6 * S) if cs > 0 else np.zeros((H, W), np.float32)
+    body_hi = tuple(min(255, int(c * 1.30 + 16)) for c in cc)
+    base = comp(base, cc, body_m, 1.0, lambert(body_m, -0.4, -0.62, 0.52))
+    base = comp(base, RIM, rim(body_m, int(2*S)) * body_m, 0.30 * ir['lighting']['rim_strength'])
     belly = mask(size, lambda d: d.ellipse([tx - W*0.060, ty + H*0.020, tx + W*0.070, ty + H*0.180], fill=255), blur=14 * S)
-    base = comp(base, (96, 156, 196), belly * body_m, 0.38)
-    base = comp(base, (18, 58, 96), haunch, 0.45)
-    head_m = mask(size, lambda d: d.ellipse([tx - W*0.062, ty - H*0.195, tx + W*0.088, ty - H*0.010], fill=255), blur=2 * S)
-    base = comp(base, (56, 122, 168), head_m, 1.0, lambert(head_m, -0.3, -0.68, 0.44))
-    base = comp(base, (150, 206, 232), rim(head_m, int(2*S)) * head_m, 0.35)
+    base = comp(base, body_hi, belly * body_m, 0.38)
+    base = comp(base, tuple(int(c * 0.68) for c in cc), haunch, 0.45)
+    head_m = mask(size, lambda d: d.ellipse([tx - W*0.062*cs, ty - H*0.195*cs, tx + W*0.088*cs, ty - H*0.010*cs], fill=255), blur=2 * S) if cs > 0 else np.zeros((H, W), np.float32)
+    head_hi = tuple(min(255, int(c * 1.42 + 10)) for c in cc)
+    base = comp(base, head_hi, head_m, 1.0, lambert(head_m, -0.3, -0.68, 0.44))
+    base = comp(base, RIM, rim(head_m, int(2*S)) * head_m, 0.28 * ir['lighting']['rim_strength'])
     ears = mask(size, lambda d: (d.polygon([(tx - W*0.050, ty - H*0.170), (tx - W*0.090, ty - H*0.245), (tx - W*0.008, ty - H*0.182)], fill=255),
                                    d.polygon([(tx + W*0.076, ty - H*0.170), (tx + W*0.112, ty - H*0.242), (tx + W*0.036, ty - H*0.180)], fill=255)), blur=1.5 * S)
-    base = comp(base, (40, 98, 144), ears, 1.0)
+    base = comp(base, cc, ears, 1.0)
     stripes = Image.new("L", size, 0)
     st = ImageDraw.Draw(stripes)
     for k, sy in enumerate((-0.160, -0.126, -0.092, -0.058)):
@@ -189,7 +208,7 @@ def guide(w=480, h=640, S=2):
     base = comp(base, (10, 30, 50), np.array(stripes.filter(ImageFilter.GaussianBlur(S)), np.float32)/255.0 * head_m, 0.85)
     eyes = mask(size, lambda d: (d.ellipse([tx - W*0.036, ty - H*0.116, tx - W*0.008, ty - H*0.088], fill=255),
                                  d.ellipse([tx + W*0.038, ty - H*0.116, tx + W*0.066, ty - H*0.088], fill=255)), blur=S)
-    base = comp(base, (252, 216, 130), eyes, 1.0)
+    base = comp(base, ce, eyes, 1.0)
     base = comp(base, (255, 246, 214), mask(size, lambda d: d.ellipse([tx - W*0.008, ty - H*0.112, tx - W*0.002, ty - H*0.104], fill=255)), 0.9)
     tail = Image.new("L", size, 0)
     td = ImageDraw.Draw(tail)
@@ -206,11 +225,11 @@ def guide(w=480, h=640, S=2):
     lock(dd, curve((W*0.322, H*0.196), (W*0.352, H*0.184), (W*0.402, H*0.194), 20), 2.4 * S, 255)
     dd.line([(W*0.404, H*0.248), (W*0.412, H*0.256)], fill=255, width=2 * S)
     lock(dd, curve((W*0.364, H*0.278), (W*0.382, H*0.286), (W*0.404, H*0.274), 20), 2.8 * S, 255, taper=False)
-    base = comp(base, (58, 40, 48), np.array(det.filter(ImageFilter.GaussianBlur(0.6 * S)), np.float32)/255.0, 0.9)
+    base = comp(base, tuple(int(c * 0.45) for c in HAIRC), np.array(det.filter(ImageFilter.GaussianBlur(0.6 * S)), np.float32)/255.0, 0.9)
 
     halo = Image.new("L", size, 0)
     hd = ImageDraw.Draw(halo)
-    for k in range(72):
+    for k in range(72 if ir['props']['halo'] else 0):
         a = k / 72 * math.tau
         cx, cy, rx, ry = W*0.395, H*0.062, W*0.215, H*0.040
         px, py = cx + rx*math.cos(a), cy + ry*math.sin(a)
@@ -249,8 +268,9 @@ def render_pde(guide_rgb: np.ndarray, seed: int):
 if __name__ == "__main__":
     out_dir = ROOT / "renders" / "benchmarks" / "2026-12-08"
     out_dir.mkdir(parents=True, exist_ok=True)
-    g = np.array(guide(480, 640))
+    prompt = "veil girl with blue tiger, moonlight, ink, melancholy"
+    ir = compile_ir(prompt)
+    g = np.array(guide(ir, 480, 640))
     Image.fromarray(g).save(out_dir / "veil_guide(2026-12-08).png")
-    seed = int.from_bytes(hashlib.sha256(b"veil girl with blue tiger, moonlight, ink").digest()[:6], "little")
-    Image.fromarray(render_pde(g, seed)).save(out_dir / "veil_pde(2026-12-08).png")
+    Image.fromarray(render_pde(g, ir["seed"])).save(out_dir / "veil_pde(2026-12-08).png")
     print("wrote veil_guide + veil_pde")
