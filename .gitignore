@@ -1,12 +1,4 @@
-# Rust
-/origin/target/
-**/*.rs.bk
-
-# service state: accounts, media, ledger, trainer control
-/state/
-/origin/state/
-state/
-
-# local environment
-.env
-*.log
+__pycache__/
+*.pyc
+cpp/*.so
+cpp/*.o
