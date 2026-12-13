@@ -140,3 +140,52 @@ void viscera_fill_shaded_ellipse(
 }
 
 } // extern "C"
+
+// [`c_abi_poly_and_eyes`]
+extern "C" {
+
+void viscera_fill_poly(
+    viscera::Canvas* c,
+    const float* xs, const float* ys, int n,
+    float cr, float cg, float cb, float a
+) {
+    if (!c || n < 3) return;
+    float minx = xs[0], maxx = xs[0], miny = ys[0], maxy = ys[0];
+    for (int i = 1; i < n; ++i) {
+        minx = std::min(minx, xs[i]); maxx = std::max(maxx, xs[i]);
+        miny = std::min(miny, ys[i]); maxy = std::max(maxy, ys[i]);
+    }
+    int x0 = std::max(0, (int)std::floor(minx));
+    int x1 = std::min(c->w - 1, (int)std::ceil(maxx));
+    int y0 = std::max(0, (int)std::floor(miny));
+    int y1 = std::min(c->h - 1, (int)std::ceil(maxy));
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            bool inside = false;
+            for (int i = 0, j = n - 1; i < n; j = i++) {
+                if (((ys[i] > y) != (ys[j] > y)) &&
+                    (x < (xs[j] - xs[i]) * (y - ys[i]) / (ys[j] - ys[i] + 1e-6f) + xs[i])) {
+                    inside = !inside;
+                }
+            }
+            if (inside) c->blend_pixel(x, y, {cr, cg, cb}, a);
+        }
+    }
+}
+
+void viscera_draw_anime_eye(
+    viscera::Canvas* c,
+    float cx, float cy, float rx, float ry,
+    float ir, float ig, float ib
+) {
+    if (!c) return;
+    viscera_fill_shaded_ellipse(c, cx, cy, rx, ry, 0.98f, 0.98f, 0.99f, 1.0f);
+    viscera_fill_circle(c, cx, cy + 1.0f, ry * 0.72f, ir, ig, ib, 1.0f);
+    viscera_fill_circle(c, cx, cy + 1.0f, ry * 0.34f, 0.08f, 0.09f, 0.12f, 1.0f);
+    viscera_fill_circle(c, cx - rx * 0.25f, cy - ry * 0.25f, ry * 0.22f, 1.0f, 1.0f, 1.0f, 0.95f);
+    viscera_draw_cubic(c, cx - rx, cy - ry * 0.3f, cx - rx * 0.3f, cy - ry * 1.1f,
+                       cx + rx * 0.3f, cy - ry * 1.1f, cx + rx, cy - ry * 0.2f,
+                       2.2f, 0.10f, 0.09f, 0.12f, 1.0f);
+}
+
+} // extern "C"
