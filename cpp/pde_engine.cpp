@@ -161,8 +161,16 @@ static void pm_channel(std::vector<float>& u, int w, int h, float dt, float k_ed
             float dW = g(x - 1, y) - g(x, y), dE = g(x + 1, y) - g(x, y);
             float div = c * (dN + dS + dW + dE);
             float lap = dN + dS + dW + dE;
-            float shock = (lap > 0.0f ? 1.0f : -1.0f) * std::sqrt(mag2);
-            out[y * w + x] = std::clamp(u[y * w + x] + dt * div - dt_shock * shock * (1.0f - c), 0.0f, 1.0f);
+            // estimator half: one-sided min/max of the neighbourhood
+            float lo = std::min({g(x, y), g(x, y - 1), g(x, y + 1), g(x - 1, y), g(x + 1, y)});
+            float hi = std::max({g(x, y), g(x, y - 1), g(x, y + 1), g(x - 1, y), g(x + 1, y)});
+            // corrector half: shock toward whichever extreme we are nearer, so both
+            // sides of the edge steepen instead of only one (halves gradient reversal)
+            float centre = g(x, y);
+            float pull = (centre - lo < hi - centre) ? (lo - centre) : (centre - hi);
+            float shock = std::sqrt(mag2);
+            out[y * w + x] = std::clamp(centre + dt * div - dt_shock * shock * (1.0f - c)
+                                        + dt_shock * 0.5f * pull * (1.0f - c), 0.0f, 1.0f);
         }
     }
     u.swap(out);
