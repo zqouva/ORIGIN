@@ -92,3 +92,51 @@ const float* viscera_canvas_rgb(const viscera::Canvas* c) {
 }
 
 } // extern "C"
+
+// [`c_abi_strokes_and_shading`]
+extern "C" {
+
+void viscera_draw_cubic(
+    viscera::Canvas* c,
+    float x0, float y0, float x1, float y1,
+    float x2, float y2, float x3, float y3,
+    float radius, float cr, float cg, float cb, float a
+) {
+    if (!c) return;
+    const int steps = 48;
+    for (int i = 0; i <= steps; ++i) {
+        float t = (float)i / (float)steps;
+        float u = 1.0f - t;
+        float x = u*u*u*x0 + 3.0f*u*u*t*x1 + 3.0f*u*t*t*x2 + t*t*t*x3;
+        float y = u*u*u*y0 + 3.0f*u*u*t*y1 + 3.0f*u*t*t*y2 + t*t*t*y3;
+        float p = std::max(0.15f, std::pow(std::sin(3.14159265f * t), 0.5f));
+        viscera_fill_circle(c, x, y, radius * p, cr, cg, cb, a * p);
+    }
+}
+
+void viscera_fill_shaded_ellipse(
+    viscera::Canvas* c,
+    float cx, float cy, float rx, float ry,
+    float cr, float cg, float cb, float a
+) {
+    if (!c) return;
+    int x0 = std::max(0, (int)std::floor(cx - rx));
+    int x1 = std::min(c->w - 1, (int)std::ceil(cx + rx));
+    int y0 = std::max(0, (int)std::floor(cy - ry));
+    int y1 = std::min(c->h - 1, (int)std::ceil(cy + ry));
+    viscera::Vec3 light{-0.45f, -0.65f, 0.60f};
+    viscera::Vec3 rim{0.25f, 0.70f, 0.85f};
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            float nx = (x - cx) / std::max(rx, 1.0f);
+            float ny = (y - cy) / std::max(ry, 1.0f);
+            float r2 = nx * nx + ny * ny;
+            if (r2 > 1.0f) continue;
+            float nz = std::sqrt(std::max(0.0f, 1.0f - r2));
+            auto col = viscera::shade_cel_soft({cr, cg, cb}, {nx, ny, nz}, light, rim, 2.4f);
+            c->blend_pixel(x, y, col, a);
+        }
+    }
+}
+
+} // extern "C"

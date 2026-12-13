@@ -19,6 +19,17 @@ _lib.viscera_fill_circle.argtypes = [
 _lib.viscera_finish_aces.argtypes = [ctypes.c_void_p, ctypes.c_float]
 _lib.viscera_canvas_rgb.argtypes = [ctypes.c_void_p]
 _lib.viscera_canvas_rgb.restype = ctypes.POINTER(ctypes.c_float)
+_lib.viscera_draw_cubic.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+]
+_lib.viscera_fill_shaded_ellipse.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+]
 
 class VisceraCanvas:
     def __init__(self, w: int, h: int):
@@ -27,6 +38,15 @@ class VisceraCanvas:
 
     def fill_circle(self, cx: float, cy: float, r: float, rgb, a: float = 1.0):
         _lib.viscera_fill_circle(self._ptr, cx, cy, r, rgb[0], rgb[1], rgb[2], a)
+
+    def draw_cubic(self, p0, p1, p2, p3, radius: float, rgb, a: float = 1.0):
+        _lib.viscera_draw_cubic(
+            self._ptr, p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], p3[0], p3[1],
+            radius, rgb[0], rgb[1], rgb[2], a
+        )
+
+    def fill_shaded_ellipse(self, cx: float, cy: float, rx: float, ry: float, rgb, a: float = 1.0):
+        _lib.viscera_fill_shaded_ellipse(self._ptr, cx, cy, rx, ry, rgb[0], rgb[1], rgb[2], a)
 
     def finish_aces(self, tooth: float = 0.015):
         _lib.viscera_finish_aces(self._ptr, tooth)
