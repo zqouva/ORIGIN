@@ -40,6 +40,13 @@ _lib.viscera_draw_anime_eye.argtypes = [
     ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
     ctypes.c_float, ctypes.c_float, ctypes.c_float,
 ]
+_lib.viscera_ink_stroke.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+]
+_lib.viscera_diffusion_refine.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_float]
 
 class VisceraCanvas:
     def __init__(self, w: int, h: int):
@@ -66,6 +73,15 @@ class VisceraCanvas:
 
     def draw_anime_eye(self, cx: float, cy: float, rx: float, ry: float, iris_rgb):
         _lib.viscera_draw_anime_eye(self._ptr, cx, cy, rx, ry, iris_rgb[0], iris_rgb[1], iris_rgb[2])
+
+    def ink_stroke(self, p0, p1, p2, p3, radius: float, hardness: float, rgb, a: float = 1.0):
+        _lib.viscera_ink_stroke(
+            self._ptr, p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], p3[0], p3[1],
+            radius, hardness, rgb[0], rgb[1], rgb[2], a
+        )
+
+    def diffusion_refine(self, steps: int = 3, sigma_color: float = 0.08):
+        _lib.viscera_diffusion_refine(self._ptr, steps, sigma_color)
 
     def finish_aces(self, tooth: float = 0.015):
         _lib.viscera_finish_aces(self._ptr, tooth)

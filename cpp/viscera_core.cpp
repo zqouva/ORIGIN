@@ -189,3 +189,69 @@ void viscera_draw_anime_eye(
 }
 
 } // extern "C"
+
+// [`c_abi_inkstudio_brushes_and_diffusion_refine`]
+extern "C" {
+
+void viscera_ink_stroke(
+    viscera::Canvas* c,
+    float x0, float y0, float x1, float y1,
+    float x2, float y2, float x3, float y3,
+    float radius, float hardness, float cr, float cg, float cb, float a
+) {
+    if (!c) return;
+    const int steps = 96;
+    for (int i = 0; i <= steps; ++i) {
+        float t = (float)i / (float)steps;
+        float u = 1.0f - t;
+        float cx = u*u*u*x0 + 3.0f*u*u*t*x1 + 3.0f*u*t*t*x2 + t*t*t*x3;
+        float cy = u*u*u*y0 + 3.0f*u*u*t*y1 + 3.0f*u*t*t*y2 + t*t*t*y3;
+        float p = std::max(0.12f, std::pow(std::sin(3.14159265f * t), 0.45f));
+        float r = radius * p;
+        int ix0 = std::max(0, (int)std::floor(cx - r));
+        int ix1 = std::min(c->w - 1, (int)std::ceil(cx + r));
+        int iy0 = std::max(0, (int)std::floor(cy - r));
+        int iy1 = std::min(c->h - 1, (int)std::ceil(cy + r));
+        for (int y = iy0; y <= iy1; ++y) {
+            for (int x = ix0; x <= ix1; ++x) {
+                float d = std::sqrt((x - cx)*(x - cx) + (y - cy)*(y - cy)) / std::max(r, 0.5f);
+                if (d >= 1.0f) continue;
+                float falloff = (d <= hardness) ? 1.0f : 1.0f - (d - hardness) / std::max(1.0f - hardness, 1e-4f);
+                c->blend_pixel(x, y, {cr, cg, cb}, a * p * std::clamp(falloff, 0.0f, 1.0f));
+            }
+        }
+    }
+}
+
+void viscera_diffusion_refine(viscera::Canvas* c, int steps, float sigma_color) {
+    if (!c || steps <= 0) return;
+    std::vector<float> tmp = c->rgb;
+    const int w = c->w, h = c->h;
+    const float inv2s2 = -0.5f / std::max(sigma_color * sigma_color, 1e-5f);
+    for (int s = 0; s < steps; ++s) {
+        for (int y = 1; y < h - 1; ++y) {
+            for (int x = 1; x < w - 1; ++x) {
+                int idx = (y * w + x) * 3;
+                float r0 = c->rgb[idx], g0 = c->rgb[idx+1], b0 = c->rgb[idx+2];
+                float sr = 0, sg = 0, sb = 0, sw = 0;
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        int nidx = ((y + dy) * w + (x + dx)) * 3;
+                        float dr = c->rgb[nidx] - r0;
+                        float dg = c->rgb[nidx+1] - g0;
+                        float db = c->rgb[nidx+2] - b0;
+                        float w_col = std::exp((dr*dr + dg*dg + db*db) * inv2s2);
+                        sr += c->rgb[nidx] * w_col;
+                        sg += c->rgb[nidx+1] * w_col;
+                        sb += c->rgb[nidx+2] * w_col;
+                        sw += w_col;
+                    }
+                }
+                tmp[idx] = sr / sw; tmp[idx+1] = sg / sw; tmp[idx+2] = sb / sw;
+            }
+        }
+        c->rgb.swap(tmp);
+    }
+}
+
+} // extern "C"
