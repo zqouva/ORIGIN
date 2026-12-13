@@ -255,3 +255,57 @@ void viscera_diffusion_refine(viscera::Canvas* c, int steps, float sigma_color) 
 }
 
 } // extern "C"
+
+// [`c_abi_smudge_and_sharpen`]
+extern "C" {
+
+void viscera_smudge_stroke(
+    viscera::Canvas* c,
+    float x0, float y0, float x1, float y1,
+    float x2, float y2, float x3, float y3,
+    float radius, float pickup
+) {
+    if (!c) return;
+    const int steps = 64;
+    float pr = 0.0f, pg = 0.0f, pb = 0.0f;
+    bool init = false;
+    for (int i = 0; i <= steps; ++i) {
+        float t = (float)i / (float)steps;
+        float u = 1.0f - t;
+        float cx = u*u*u*x0 + 3.0f*u*u*t*x1 + 3.0f*u*t*t*x2 + t*t*t*x3;
+        float cy = u*u*u*y0 + 3.0f*u*u*t*y1 + 3.0f*u*t*t*y2 + t*t*t*y3;
+        int ix = std::clamp((int)cx, 0, c->w - 1);
+        int iy = std::clamp((int)cy, 0, c->h - 1);
+        int idx = (iy * c->w + ix) * 3;
+        if (!init) {
+            pr = c->rgb[idx]; pg = c->rgb[idx+1]; pb = c->rgb[idx+2];
+            init = true;
+        } else {
+            pr = pr * (1.0f - pickup) + c->rgb[idx] * pickup;
+            pg = pg * (1.0f - pickup) + c->rgb[idx+1] * pickup;
+            pb = pb * (1.0f - pickup) + c->rgb[idx+2] * pickup;
+        }
+        viscera_fill_circle(c, cx, cy, radius, pr, pg, pb, 0.35f);
+    }
+}
+
+void viscera_sharpen(viscera::Canvas* c, float amount) {
+    if (!c) return;
+    std::vector<float> tmp = c->rgb;
+    const int w = c->w, h = c->h;
+    for (int y = 1; y < h - 1; ++y) {
+        for (int x = 1; x < w - 1; ++x) {
+            int idx = (y * w + x) * 3;
+            for (int ch = 0; ch < 3; ++ch) {
+                float blur = 0.25f * (
+                    c->rgb[((y-1)*w + x)*3 + ch] + c->rgb[((y+1)*w + x)*3 + ch] +
+                    c->rgb[(y*w + x-1)*3 + ch] + c->rgb[(y*w + x+1)*3 + ch]
+                );
+                tmp[idx + ch] = std::clamp(c->rgb[idx + ch] + amount * (c->rgb[idx + ch] - blur), 0.0f, 1.0f);
+            }
+        }
+    }
+    c->rgb.swap(tmp);
+}
+
+} // extern "C"

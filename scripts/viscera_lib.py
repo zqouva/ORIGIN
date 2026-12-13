@@ -47,6 +47,13 @@ _lib.viscera_ink_stroke.argtypes = [
     ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
 ]
 _lib.viscera_diffusion_refine.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_float]
+_lib.viscera_smudge_stroke.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+    ctypes.c_float, ctypes.c_float,
+]
+_lib.viscera_sharpen.argtypes = [ctypes.c_void_p, ctypes.c_float]
 
 class VisceraCanvas:
     def __init__(self, w: int, h: int):
@@ -82,6 +89,15 @@ class VisceraCanvas:
 
     def diffusion_refine(self, steps: int = 3, sigma_color: float = 0.08):
         _lib.viscera_diffusion_refine(self._ptr, steps, sigma_color)
+
+    def smudge_stroke(self, p0, p1, p2, p3, radius: float, pickup: float = 0.25):
+        _lib.viscera_smudge_stroke(
+            self._ptr, p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], p3[0], p3[1],
+            radius, pickup
+        )
+
+    def sharpen(self, amount: float = 0.35):
+        _lib.viscera_sharpen(self._ptr, amount)
 
     def finish_aces(self, tooth: float = 0.015):
         _lib.viscera_finish_aces(self._ptr, tooth)
