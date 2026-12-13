@@ -30,6 +30,16 @@ _lib.viscera_fill_shaded_ellipse.argtypes = [
     ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
     ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
 ]
+_lib.viscera_fill_poly.argtypes = [
+    ctypes.c_void_p,
+    ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float), ctypes.c_int,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+]
+_lib.viscera_draw_anime_eye.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float,
+    ctypes.c_float, ctypes.c_float, ctypes.c_float,
+]
 
 class VisceraCanvas:
     def __init__(self, w: int, h: int):
@@ -47,6 +57,15 @@ class VisceraCanvas:
 
     def fill_shaded_ellipse(self, cx: float, cy: float, rx: float, ry: float, rgb, a: float = 1.0):
         _lib.viscera_fill_shaded_ellipse(self._ptr, cx, cy, rx, ry, rgb[0], rgb[1], rgb[2], a)
+
+    def fill_poly(self, pts, rgb, a: float = 1.0):
+        n = len(pts)
+        xs = (ctypes.c_float * n)(*[p[0] for p in pts])
+        ys = (ctypes.c_float * n)(*[p[1] for p in pts])
+        _lib.viscera_fill_poly(self._ptr, xs, ys, n, rgb[0], rgb[1], rgb[2], a)
+
+    def draw_anime_eye(self, cx: float, cy: float, rx: float, ry: float, iris_rgb):
+        _lib.viscera_draw_anime_eye(self._ptr, cx, cy, rx, ry, iris_rgb[0], iris_rgb[1], iris_rgb[2])
 
     def finish_aces(self, tooth: float = 0.015):
         _lib.viscera_finish_aces(self._ptr, tooth)
