@@ -1,0 +1,56 @@
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: c++20 implementation of viscera painterly rasterizer & optics
+// @purpose: fast supersampled blending, kubelka-munk, and aces tone-mapping
+// @timestamp: 2026-12-08
+
+#include "viscera_core.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace viscera {
+
+Canvas::Canvas(int w_, int h_) : w(w_), h(h_), rgb(w_ * h_ * 3, 0.0f), alpha(w_ * h_, 0.0f) {}
+
+void Canvas::blend_pixel(int x, int y, Vec3 col, float a) {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    int idx = (y * w + x) * 3;
+    float inv = 1.0f - a;
+    rgb[idx]     = rgb[idx] * inv + col.x * a;
+    rgb[idx + 1] = rgb[idx + 1] * inv + col.y * a;
+    rgb[idx + 2] = rgb[idx + 2] * inv + col.z * a;
+    alpha[y * w + x] = std::min(1.0f, alpha[y * w + x] + a);
+}
+
+static inline float aces(float x) {
+    return std::clamp((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f), 0.0f, 1.0f);
+}
+
+void Canvas::finish_aces(float tooth_strength) {
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            int idx = (y * w + x) * 3;
+            float g = (float(((x * 73856093) ^ (y * 19349663)) & 0xff) / 255.0f - 0.5f) * tooth_strength;
+            rgb[idx]     = std::clamp(aces(rgb[idx]) + g, 0.0f, 1.0f);
+            rgb[idx + 1] = std::clamp(aces(rgb[idx + 1]) + g, 0.0f, 1.0f);
+            rgb[idx + 2] = std::clamp(aces(rgb[idx + 2]) + g, 0.0f, 1.0f);
+        }
+    }
+}
+
+float kubelka_munk_r(float k, float s) {
+    float ks = k / std::max(s, 1e-5f);
+    return std::clamp(1.0f + ks - std::sqrt(ks * ks + 2.0f * ks), 0.0f, 1.0f);
+}
+
+Vec3 shade_cel_soft(Vec3 base, Vec3 n, Vec3 l, Vec3 rim, float sharpness) {
+    float ndotl = std::clamp(n.x * l.x + n.y * l.y + n.z * l.z, -1.0f, 1.0f);
+    float t = std::clamp((ndotl + 0.1f) * sharpness, 0.0f, 1.0f);
+    float fresnel = std::pow(1.0f - std::abs(n.z), 2.5f) * 0.45f;
+    return {
+        std::clamp(base.x * (0.65f + 0.35f * t) + rim.x * fresnel, 0.0f, 1.0f),
+        std::clamp(base.y * (0.65f + 0.35f * t) + rim.y * fresnel, 0.0f, 1.0f),
+        std::clamp(base.z * (0.72f + 0.28f * t) + rim.z * fresnel, 0.0f, 1.0f),
+    };
+}
+
+} // namespace viscera
