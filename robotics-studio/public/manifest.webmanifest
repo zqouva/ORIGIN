@@ -1,0 +1,19 @@
+{
+  "name": "ORIGIN Robotics Studio",
+  "short_name": "ORIGIN Robotics Studio",
+  "description": "Free in-browser editor and viewer for robot models: URDF, MJCF, USD, SDF and Xacro.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/origin-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

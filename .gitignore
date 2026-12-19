@@ -1,12 +1,26 @@
-# Rust
+__pycache__/
+*.pyc
+cpp/*.so
+cpp/*.o
+
+# Local reference datasets and indexes
+/data/viscera_references/
+
+# Optional local Python environment
+.venv/
+
+# Rust builds, local account state and credentials
 /origin/target/
 **/*.rs.bk
-
-# service state: accounts, media, ledger, trainer control
 /state/
 /origin/state/
 state/
-
-# local environment
 .env
 *.log
+
+# ORIGIN Robotics Studio dependencies
+/robotics-studio/node_modules/
+/robotics-studio/dist/
+/robotics-studio/tmp/
+/robotics-studio/.env.local
+/robotics-studio/.env.*.local

@@ -1,0 +1,523 @@
+import {resolveLens} from "./profiles.mjs";
+import {standardFinish} from "./material.mjs";
+
+// Keep the 28 floats in shaders/glass.wgsl order. All caller geometry is in CSS pixels.
+// A group joins equal circular members inside the supplied bounds, just like GlassToolbarGroup.
+export function lensParameters(lens) {
+  const {x, y, width, height, scale = 1, dark = false, active = true, contrast = false,
+    continuous = false, group, standard, profiles} = lens;
+  let {radius} = lens;
+  const optics = resolveLens(lens);
+  const {s, frost, button} = optics;
+  const {brightness = optics.brightness, saturation = optics.saturation, rim = optics.rim,
+    highlight = optics.highlight, halo = optics.halo} = lens;
+  // A per-layer finish overrides the profile. Inactivity and the no-refraction
+  // setting still win, including the radius limit on a small background lens.
+  const bend = active && lens.refracts !== false ? lens.bend ?? optics.bend : optics.bend;
+  const {members = 2, vertical = false, spacing = 32, falloff = optics.falloff,
+    filter = optics.filter, diffusion = optics.diffusion, shadow = optics.shadow} = group ?? {};
+  const diameter = vertical ? width : height;
+  const span = (vertical ? height : width) - diameter;
+  if (group) {
+    if (continuous || !Number.isSafeInteger(members) || members < 2 || span <= 0 || spacing < 0) {
+      throw new RangeError("Invalid circular group");
+    }
+    radius = diameter / 2;
+  }
+  if (![x, y, width, height, radius, scale, s, bend, brightness, saturation, rim, highlight, halo,
+        spacing, falloff, filter, diffusion, shadow].every(Number.isFinite)
+    || width <= 0 || height <= 0 || scale <= 0 || radius < 0) {
+    throw new RangeError("Invalid glass geometry or finish");
+  }
+  // Zero members selects the flat background branch of the shared shader.
+  if (standard !== undefined) {
+    if (continuous || group) throw new RangeError("Standard materials use circular corners and no groups");
+    const profile = profiles?.forAppearance(dark);
+    const finish = standardFinish(profile ? {
+      blurScale: profile["material.blur.scale"], tintScale: profile["material.tint.scale"],
+      brightness: profile["material.brightness"], saturation: profile["material.saturation"],
+      ...standard,
+    } : standard, dark, contrast);
+    return new Float32Array([
+      (x + width / 2) * scale, (y + height / 2) * scale, width * scale / 2, height * scale / 2,
+      Math.min(radius, width / 2, height / 2) * scale, scale, 0, Math.fround(finish.blur) * scale,
+      finish.tint, Number(dark), 0, Number(contrast), finish.tone, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, finish.saturation, 0, 0, 0,
+    ]);
+  }
+  // GPUI stores these four controls as normalized bytes. A shadow can
+  // survive disabled refraction, but only between the two end stops.
+  const edge = (value, enabled = bend > 0) => group && active && enabled
+    ? Math.round(Math.fround(255 * Math.max(0, Math.min(1, Math.fround(value))))) / 255 : 0;
+  return new Float32Array([
+    (x + width / 2) * scale, (y + height / 2) * scale, width * scale / 2, height * scale / 2,
+    Math.min(radius, width / 2, height / 2) * scale, scale, bend * scale, frost * scale,
+    s, Number(dark), Number(!active), Number(contrast), brightness, group ? span * scale / 2 : 0,
+    group ? spacing * scale : continuous ? -scale : 0, group ? members : 1,
+    0, 0, 0, Number(vertical) | (button ? 2 : 0), edge(diffusion), rim, highlight, halo, saturation,
+    edge(falloff), edge(filter), edge(shadow, s > 0 && s < 1),
+  ]);
+}
+
+export const downsample = `
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var linear: sampler;
+@fragment fn mip(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let size = max(textureDimensions(source) / 2u, vec2u(1u));
+  return textureSampleLevel(source, linear, p.xy / vec2f(size), 0);
+}`;
+
+// Optional local artwork paints after its glass and before the next layer samples it.
+const foreground = `
+struct Box { center: vec2f, halfSize: vec2f }
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var linear: sampler;
+@group(0) @binding(2) var<uniform> box: Box;
+@fragment fn paint(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let uv = (p.xy - box.center) / (2.0 * box.halfSize) + 0.5;
+  if any(uv < vec2f(0)) || any(uv >= vec2f(1)) { discard; }
+  return textureSampleLevel(source, linear, uv, 0);
+}`;
+
+// lensParameters creates a fresh packed array. Keep only this immutable
+// snapshot, never a reference to a caller's mutable lens or foreground.
+export function sameMaterial(previous, values) {
+  if (!previous) return false;
+  for (let i = 0; i < values.length; i++) {
+    if (!Object.is(previous[i], values[i])) return false;
+  }
+  return true;
+}
+
+function startPass(encoder, target, load) {
+  return encoder.beginRenderPass({colorAttachments: [
+    {view: target, loadOp: load ? "load" : "clear", storeOp: "store", clearValue: [0, 0, 0, 0]},
+  ]});
+}
+
+function render(pass, pipeline, bindings, rect) {
+  if (rect) pass.setScissorRect(rect.x, rect.y, rect.width, rect.height);
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0, bindings);
+  pass.draw(3);
+}
+
+function region(left, top, right, bottom, width, height) {
+  const x = Math.max(0, Math.floor(left)), y = Math.max(0, Math.floor(top));
+  return {x, y, width: Math.min(width, Math.ceil(right)) - x, height: Math.min(height, Math.ceil(bottom)) - y};
+}
+
+function layer(lens, width, height) {
+  const values = lensParameters(lens);
+  const {x, y, scale = 1, clip, group} = lens;
+  // Round the shader footprint outwards. Even below 1×, the exterior
+  // antialiasing ramp extends half a device pixel beyond the keyline.
+  const pad = Math.max(0.5 + 0.55 * scale + (group ? values[14] / 4 : 0), values[27] ? 10 * scale : 0);
+  let left = x * scale - pad, top = y * scale - pad;
+  let right = (x + lens.width) * scale + pad, bottom = (y + lens.height) * scale + pad;
+  if (clip) {
+    if (![clip.x, clip.y, clip.width, clip.height].every(Number.isFinite) || clip.width < 0 || clip.height < 0) {
+      throw new RangeError("Invalid glass clip");
+    }
+    // Only the explicit clip snaps to pixel centers, including zero-width clips.
+    left = Math.max(left, Math.round(clip.x * scale));
+    top = Math.max(top, Math.round(clip.y * scale));
+    right = Math.min(right, Math.round((clip.x + clip.width) * scale));
+    bottom = Math.min(bottom, Math.round((clip.y + clip.height) * scale));
+  }
+  const rect = region(left, top, right, bottom, width, height);
+  const {foreground: image, foregroundKey: key} = lens;
+  // The same canvas can be resized or repainted in place. Keep its dimensions
+  // at draw time, and only trust the caller about pixel edits with a key.
+  const content = image && key !== undefined
+    ? {image, key, width: image.width, height: image.height} : undefined;
+  return {rect, values, image, content};
+}
+
+export function sameForeground(before, after) {
+  return !!before && !!after && before.image === after.image && Object.is(before.key, after.key)
+    && before.width === after.width && before.height === after.height;
+}
+
+// The sharp face samples log2(frost). Non-Clear glass also takes a
+// half-level detail tap. Complex reflections retain all four levels.
+function sampleDepth(p) {
+  const blur = Math.ceil(Math.log2(Math.max(1, p[7])));
+  if (!p[15]) return blur; // standard material
+  if (p[15] !== 1 || p[19] || p[10] || p[11]) return 4;
+  return Math.max(blur, p[8] > 0 ? 1 : 0);
+}
+
+// The first snapshot and the dependency test must cover the same samples.
+function sampleRegion(p, depth, width, height) {
+  if ((p[19] & 3) === 3) return {x: 0, y: 0, width, height}; // transposed button probes
+  // Match patches/glass_sampling.rs. Account for minification, toolbar
+  // spread, the outer shadow and both linear taps on odd-sized mip levels.
+  // A clip restricts writes only. Probes can still reach the entire lens.
+  const bend = p[6] < 0 ? -1.5 * p[6] : p[6];
+  const reach = Math.max(1 + bend + Math.max(1.5 * p[7], 4 * p[5]), 10 * p[5]);
+  const pad = reach + 3 * (1 << depth) + (p[15] > 1 ? p[14] / 4 : 0);
+  const left = p[0] - p[2] - pad, top = p[1] - p[3] - pad;
+  const right = p[0] + p[2] + pad, bottom = p[1] + p[3] + pad;
+  return region(left, top, right, bottom, width, height);
+}
+
+// A batch shares one immutable backdrop. Foreground art participates in
+// the same dependency test as the lens behind it.
+function intersects(a, b) {
+  return a.x < b.x + b.width && a.y < b.y + b.height
+    && a.x + a.width > b.x && a.y + a.height > b.y;
+}
+
+function covers(outer, inner) {
+  return outer.x <= inner.x && outer.y <= inner.y
+    && outer.x + outer.width >= inner.x + inner.width
+    && outer.y + outer.height >= inner.y + inner.height;
+}
+
+// A drag often exposes just a few more pixels per frame. On a retained
+// backdrop, extend only the advancing edges. Bound the extra work for
+// small lenses. When a retained panel already spans nearly a whole axis,
+// covering both margins avoids rebuilding every level on a small reversal.
+function extendFilter(previous, rect, width, height, panel) {
+  const moving = previous && intersects(previous, rect);
+  if (!moving && !panel) return rect;
+  const {x, y, width: w, height: h} = rect;
+  const fullX = panel && width - w <= Math.min(32, width / 16);
+  const fullY = panel && height - h <= Math.min(32, height / 16);
+  const dx = Math.min(32, w / 8), dy = Math.min(32, h / 8);
+  return region(fullX ? 0 : x - (moving && x < previous.x ? dx : 0),
+    fullY ? 0 : y - (moving && y < previous.y ? dy : 0),
+    fullX ? width : x + w + (moving && x + w > previous.x + previous.width ? dx : 0),
+    fullY ? height : y + h + (moving && y + h > previous.y + previous.height ? dy : 0), width, height);
+}
+
+// The final batch reads one snapshot. Its lenses may move or change finish
+// without changing the pixels under them. Compare packed materials and the
+// actual write scissors in paint order. A canvas can change in place.
+export function planSnapshot(batches, painting, previous) {
+  if (painting === undefined) return;
+  const lower = [];
+  for (let i = 0; i < batches.length-1; i++) {
+    for (const layer of batches[i].layers) {
+      if (layer.image && !layer.content) return;
+      lower.push(layer);
+    }
+  }
+  const same = previous?.painting === painting && lower.length === previous.lower.length &&
+    lower.every(({values, rect, content}, i) => {
+      const before = previous.lower[i];
+      if ((content || before.content) && !sameForeground(before.content, content)) return false;
+      return covers(before.rect, rect) && covers(rect, before.rect) && sameMaterial(before.values, values);
+    });
+  // A single batch already has a complete source. For overlap, wait for
+  // a repeat before replacing sparse copies with one full snapshot.
+  return {painting, lower, store: !lower.length || same, reuse: same && previous.store};
+}
+
+export function prepareLayers(lenses, width, height) {
+  const batches = [];
+  const limit = Math.min(4, Math.floor(Math.log2(Math.max(width, height))));
+  let writes = [];
+  for (const lens of Array.isArray(lenses) ? lenses : [lenses]) {
+    const item = layer(lens, width, height);
+    if (item.rect.width <= 0 || item.rect.height <= 0) continue;
+    const level = Math.min(limit, sampleDepth(item.values));
+    const read = sampleRegion(item.values, level, width, height);
+    item.read = read;
+    if (!writes.length || writes.some(r => intersects(r, read))) {
+      batches.push({updates: writes, layers: [], depth: 0});
+      writes = [];
+    }
+    const batch = batches.at(-1);
+    batch.depth = Math.max(batch.depth, level);
+    batch.layers.push(item);
+    writes.push(item.rect);
+  }
+  // Walk backwards so each snapshot includes every remaining reader.
+  // An intervening panel can miss a write that a later lens still needs.
+  // Cull whole rectangles only. Never trim the filter taps at a boundary.
+  let left = width, top = height, right = 0, bottom = 0, depth = 0;
+  for (let i = batches.length - 1; i >= 0; i--) {
+    const batch = batches[i];
+    for (const {read} of batch.layers) {
+      left = Math.min(left, read.x);
+      top = Math.min(top, read.y);
+      right = Math.max(right, read.x + read.width);
+      bottom = Math.max(bottom, read.y + read.height);
+    }
+    if (i === 0) batch.updates.push(region(left, top, right, bottom, width, height));
+    else if (batch.updates.length > 1) {
+      const readers = {x: left, y: top, width: right - left, height: bottom - top};
+      batch.updates = batch.updates.filter(rect => intersects(rect, readers));
+    }
+    // Sparse WebGPU updates must reach every level still needed later.
+    // WebGL regenerates from the base each time and only needs batch.depth.
+    depth = Math.max(depth, batch.depth);
+    batch.remainingDepth = depth;
+  }
+  return {batches, depth};
+}
+
+// Accept the unmodified text of shaders/glass.wgsl or a lazy loader.
+export async function createGlassRenderer(canvas, shader, onError = console.error) {
+  const result = await openGlassRenderer(canvas, shader, onError);
+  if ("error" in result) throw result.error;
+  return result.renderer ?? null;
+}
+
+// Keep the original null/exception contract for direct callers. The surface
+// also needs the failed stage, without inspecting localized browser errors.
+export async function openGlassRenderer(canvas, shader, onError, signal, onBound) {
+  if (!globalThis.isSecureContext) return {reason: "insecure-context"};
+  if (!navigator.gpu) return {reason: "missing-api"};
+  let reason = "adapter-request";
+  try {
+    let adapter = await navigator.gpu.requestAdapter();
+    signal?.throwIfAborted();
+    const compatibility = !adapter;
+    if (compatibility) {
+      // Some Android GPUs only expose the WebGPU compatibility feature level.
+      // Do not retry rejected requests or a failed device/renderer.
+      adapter = await navigator.gpu.requestAdapter({featureLevel: "compatibility"});
+      signal?.throwIfAborted();
+    }
+    if (!adapter) return {reason: "no-adapter"};
+    reason = "shader-load";
+    const code = typeof shader === "function" ? await shader() : shader;
+    signal?.throwIfAborted();
+    reason = "device-request";
+    const device = await adapter.requestDevice();
+    // getContext permanently selects the canvas API. A refused device must
+    // leave the canvas available to the WebGL renderer.
+    reason = "canvas";
+    let context;
+    try {
+      signal?.throwIfAborted();
+      context = canvas.getContext("webgpu");
+      if (!context) return {reason};
+    } finally {
+      if (!context) device.destroy();
+    }
+    onBound?.();
+    reason = "pipeline";
+    const renderer = await initialize(canvas, context, code, adapter, device, onError, signal);
+    return {renderer, compatibility};
+  } catch (error) {
+    return {reason, error};
+  }
+}
+
+async function initialize(canvas, context, code, adapter, device, onError, signal) {
+  const slots = [];
+  let backdrop, backdropView, levels, retained, filtered;
+  let disposed = false, configured = false;
+  function trim(count) {
+    while (slots.length > count) {
+      const slot = slots.pop();
+      slot.uniform.destroy();
+      slot.texture?.destroy();
+    }
+  }
+  function destroy() {
+    if (disposed) return;
+    disposed = true;
+    // A cancelled pipeline may finish after a new owner has configured this canvas.
+    if (configured) context.unconfigure();
+    backdrop?.destroy();
+    backdrop = backdropView = levels = retained = filtered = undefined;
+    trim(0);
+    device.removeEventListener("uncapturederror", uncaptured);
+    device.destroy();
+  }
+  function failed(error, reason = "gpu-error") {
+    if (disposed) return;
+    destroy();
+    if (!signal?.aborted) onError(error, reason);
+  }
+  // A hidden view can stop receiving frames while compilation is still
+  // pending. Do not wait for those promises to settle to free the device.
+  signal?.addEventListener("abort", destroy, {once:true});
+  device.lost.then(info => failed(new Error(info.message || "WebGPU device lost"), "device-lost"));
+  function uncaptured(event) { failed(event.error); }
+  device.addEventListener("uncapturederror", uncaptured);
+  try {
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    const module = device.createShaderModule({code});
+    const make = (fragment, blend) => device.createRenderPipelineAsync({
+      layout: "auto", vertex: {module, entryPoint: "vertex"},
+      fragment: {...fragment, targets: [{format, blend}]},
+    });
+    const over = {srcFactor: "one", dstFactor: "one-minus-src-alpha"};
+    const [glass, mip, ink] = await Promise.all([
+      make({module, entryPoint: "fragment"}),
+      make({module: device.createShaderModule({code: downsample}), entryPoint: "mip"}),
+      make({module: device.createShaderModule({code: foreground}), entryPoint: "paint"}, {color: over, alpha: over}),
+    ]);
+    signal?.throwIfAborted();
+    if (disposed) throw new Error("Glass initialization interrupted");
+    const sampler = device.createSampler({minFilter: "linear", magFilter: "linear", mipmapFilter: "linear"});
+    const usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST;
+    context.configure({device, format, alphaMode: "opaque", usage: usage | GPUTextureUsage.COPY_SRC});
+    configured = true;
+    const bind = (pipeline, ...resources) => device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: resources.map((resource, binding) => ({binding, resource})),
+    });
+
+    function resize(width, height) {
+      if (backdrop?.width === width && backdrop.height === height) return;
+      if (!width || !height || Math.max(width, height) > device.limits.maxTextureDimension2D) {
+        throw new RangeError("Unsupported backdrop dimensions");
+      }
+      // Only the glass binding points at the old backdrop. Keep each
+      // layer's uniform and local artwork across a window resize.
+      for (const slot of slots) slot.glass = null;
+      backdrop?.destroy();
+      retained = filtered = undefined;
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      const mipLevelCount = Math.min(5, 1 + Math.floor(Math.log2(Math.max(width, height))));
+      backdrop = device.createTexture({size: {width, height}, format, mipLevelCount,
+        usage: usage | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC});
+      backdropView = backdrop.createView();
+      const views = Array.from({length:mipLevelCount}, (_, baseMipLevel) =>
+        backdrop.createView({baseMipLevel, mipLevelCount:1}));
+      levels = Array.from({length: mipLevelCount - 1}, (_, i) => ({
+        target: views[i + 1], group: bind(mip, views[i], sampler),
+      }));
+    }
+
+    // draw() submits once. Different layers must never alias the last uniform write.
+    function prepare(index, {values, image, content}) {
+      if (!slots[index]) {
+        const uniform = device.createBuffer({size: values.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+        slots[index] = {uniform};
+      }
+      const slot = slots[index];
+      slot.glass ??= bind(glass, backdropView, sampler, {buffer: slot.uniform});
+      if (!sameMaterial(slot.values, values)) {
+        device.queue.writeBuffer(slot.uniform, 0, values);
+        slot.values = values;
+      }
+      if (!image) {
+        slot.texture?.destroy();
+        slot.texture = slot.ink = null;
+      } else if (!sameForeground(slot.content, content)) {
+        const {width, height} = image;
+        if (width !== slot.texture?.width || height !== slot.texture.height) {
+          slot.texture?.destroy();
+          slot.texture = device.createTexture({size: {width, height}, format, usage: usage | GPUTextureUsage.TEXTURE_BINDING});
+          slot.ink = bind(ink, slot.texture.createView(), sampler, {buffer: slot.uniform});
+        }
+        device.queue.copyExternalImageToTexture({source: image}, {texture: slot.texture, premultipliedAlpha: true}, {width, height});
+      }
+      slot.content = content;
+      return slot;
+    }
+
+    function draw(source, lenses, painting) {
+      if (disposed) throw new Error("Glass renderer disposed");
+      const {width, height} = source;
+      const {batches} = prepareLayers(lenses, width, height);
+      resize(width, height);
+      const encoder = device.createCommandEncoder();
+      const frame = context.getCurrentTexture();
+      const target = frame.createView();
+      retained = planSnapshot(batches, painting, retained);
+      const base = retained && !retained.lower.length;
+      if (!retained?.reuse) {
+        filtered = undefined;
+        device.queue.copyExternalImageToTexture({source}, {texture: base ? backdrop : frame}, {width, height});
+      }
+      if (base || retained?.reuse) encoder.copyTextureToTexture({texture: backdrop}, {texture: frame}, {width, height});
+      const footprint = batches[0]?.updates[0];
+      function filter(changes, first, end, bounds = footprint) {
+        let w = Math.max(1, width >> first), h = Math.max(1, height >> first);
+        for (let n = first; n < end; n++) {
+          const level = levels[n];
+          const u = Math.max(1, w >> 1), v = Math.max(1, h >> 1);
+          // Finish every patch of a parent level before sampling it.
+          // Disjoint controls share a pass without shading the gaps.
+          const pass = startPass(encoder, level.target, changes);
+          pass.setPipeline(mip);
+          pass.setBindGroup(0, level.group);
+          if (changes) {
+            // Both linear taps matter, especially on odd-sized levels.
+            changes = changes.map(({x, y, width, height}) =>
+              region((x-1)*u/w, (y-1)*v/h, (x+width+1)*u/w, (y+height+1)*v/h, u, v));
+            for (const rect of changes) {
+              pass.setScissorRect(rect.x, rect.y, rect.width, rect.height);
+              pass.draw(3);
+            }
+          } else {
+            // First use only needs the projected sampling footprint.
+            const rect = region(bounds.x * u / width, bounds.y * v / height,
+              (bounds.x + bounds.width) * u / width,
+              (bounds.y + bounds.height) * v / height, u, v);
+            pass.setScissorRect(rect.x, rect.y, rect.width, rect.height);
+            pass.draw(3);
+          }
+          pass.end();
+          w = u;
+          h = v;
+        }
+      }
+      let i = 0, ready = 0;
+      for (const batch of batches) {
+        const {updates, layers, depth, remainingDepth} = batch;
+        const store = retained?.store && batch === batches.at(-1);
+        if (retained?.reuse && !store) {
+          i += layers.length;
+          continue;
+        }
+        // Before a level's first reader, only refresh its parents. Build
+        // that level once, from all preceding writes. After its final reader
+        // it can go stale for the rest of this frame.
+        if (store) {
+          // Capture the whole composite once. Earlier sparse snapshots can
+          // omit a lower lens that is outside the current sample region.
+          if (!base && !retained.reuse) {
+            encoder.copyTextureToTexture({texture: frame}, {texture: backdrop}, {width, height});
+          }
+          // The base is complete, but the mip levels only cover the last
+          // filtered area. A move or a stronger blur may expand the reads.
+          if (depth) {
+            const inside = filtered && covers(filtered.rect, footprint);
+            const readyDepth = inside ? filtered.depth : 0;
+            if (readyDepth < depth) {
+              const rect = inside ? filtered.rect : extendFilter(filtered?.rect, footprint, width, height, !base);
+              filter(null, readyDepth, depth, rect);
+              filtered = {rect, depth};
+            }
+          }
+        } else {
+          const refresh = Math.min(ready, remainingDepth);
+          for (const {x, y, width, height} of updates) {
+            encoder.copyTextureToTexture({texture: frame, origin: {x, y}},
+              {texture: backdrop, origin: {x, y}}, {width, height});
+          }
+          if (refresh) filter(updates, 0, refresh);
+          if (depth > refresh) filter(null, refresh, depth);
+          ready = Math.max(refresh, depth);
+        }
+        const pass = startPass(encoder, target, true);
+        for (const layer of layers) {
+          const {rect} = layer;
+          const slot = prepare(i++, layer);
+          render(pass, glass, slot.glass, rect);
+          if (slot.ink) render(pass, ink, slot.ink, rect);
+        }
+        pass.end();
+      }
+      trim(i);
+      device.queue.submit([encoder.finish()]);
+    }
+    return {draw, destroy, adapter: adapter.info};
+  } catch (error) {
+    destroy();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", destroy);
+  }
+}

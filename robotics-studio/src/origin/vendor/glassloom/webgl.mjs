@@ -1,0 +1,295 @@
+// WebGL 2 uses the generated GLSL for the same material as WebGPU. Keep all
+// intermediate rows top-first, including local artwork and layer snapshots.
+import {planSnapshot, prepareLayers, sameForeground, sameMaterial} from "./glass.mjs";
+import {fragment, sourceHash} from "./glass-glsl.mjs";
+
+export const vertex = `#version 300 es
+void main() {
+  gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+}`;
+const foreground = `#version 300 es
+precision highp float;
+uniform highp sampler2D artwork;
+uniform vec4 box;
+out vec4 color;
+void main() {
+  vec2 uv = (gl_FragCoord.xy - box.xy) / (2.0 * box.zw) + 0.5;
+  if (any(lessThan(uv, vec2(0))) || any(greaterThanEqual(uv, vec2(1)))) discard;
+  color = textureLod(artwork, uv, 0.0);
+}`;
+
+function program(gl, source) {
+  const result = gl.createProgram();
+  if (!result) throw new Error("Cannot allocate WebGL program");
+  try {
+    for (const [type, code] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, source]]) {
+      const shader = gl.createShader(type);
+      if (!shader) throw new Error("Cannot allocate WebGL shader");
+      try {
+        gl.shaderSource(shader, code);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(result, shader);
+      } finally {
+        gl.deleteShader(shader); // Attached shaders live until their program is freed.
+      }
+    }
+    gl.linkProgram(result);
+    if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result));
+    return result;
+  } catch (error) {
+    gl.deleteProgram(result);
+    throw error;
+  }
+}
+
+export async function openWebGLRenderer(canvas, shader, signal) {
+  let reason = "webgl-context";
+  try {
+    const gl = canvas.getContext("webgl2", {alpha: false, antialias: false, depth: false, stencil: false});
+    if (!gl) return {reason};
+    // Never substitute the stock material for a custom or stale shader.
+    reason = "shader-load";
+    const code = typeof shader === "function" ? await shader() : shader;
+    signal?.throwIfAborted();
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+    signal?.throwIfAborted();
+    const hash = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+    if (hash !== sourceHash) return {reason: "webgl-source"};
+    reason = "webgl-pipeline";
+    return {renderer: initialize(gl, canvas)};
+  } catch (error) {
+    return {reason, error};
+  }
+}
+
+function initialize(gl, canvas) {
+  const tex = gl.TEXTURE_2D, block = gl.UNIFORM_BUFFER;
+  const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const alignment = gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT);
+  const bytes = 28 * Float32Array.BYTES_PER_ELEMENT;
+  const stride = Math.ceil(bytes / alignment) * alignment;
+  const materials = [];
+  const images = new Map();
+  let capacity = 0, bound = -1;
+  let glass, ink, box, uniforms, frame, target, snapshot, artwork;
+  let sourceFrame, retained, filteredDepth = 0;
+  const damage = [];
+  let width = 0, height = 0, disposed = false;
+  function destroy() {
+    if (disposed) return;
+    disposed = true;
+    gl.useProgram(null);
+    gl.deleteProgram(glass);
+    gl.deleteProgram(ink);
+    gl.deleteBuffer(uniforms);
+    gl.deleteFramebuffer(frame);
+    gl.deleteFramebuffer(sourceFrame);
+    for (const {handle} of images.values()) gl.deleteTexture(handle);
+    images.clear();
+    retained = undefined;
+    damage.length = materials.length = 0;
+    for (const texture of [target, snapshot, artwork]) gl.deleteTexture(texture);
+  }
+  function check() {
+    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error("WebGL glass pass failed");
+  }
+  function texture(levels) {
+    const handle = gl.createTexture();
+    if (!handle) throw new Error("Cannot allocate glass texture");
+    gl.bindTexture(tex, handle);
+    gl.texParameteri(tex, gl.TEXTURE_MIN_FILTER, levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    gl.texParameteri(tex, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(tex, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(tex, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (levels) {
+      gl.texParameteri(tex, gl.TEXTURE_MAX_LEVEL, levels - 1);
+      gl.texStorage2D(tex, levels, gl.RGBA8, width, height);
+    }
+    return handle;
+  }
+  // Only keyed artwork needs a persistent texture per visible slot. Live
+  // canvases still share one scratch texture and always upload their pixels.
+  function bindArtwork(slot, image, content) {
+    const previous = images.get(slot);
+    if (sameForeground(previous?.content, content)) {
+      gl.bindTexture(tex, previous.handle);
+      return;
+    }
+    if (content) {
+      const handle = previous?.handle ?? texture(0);
+      images.set(slot, {handle, content});
+      gl.bindTexture(tex, handle);
+    } else {
+      artwork ??= texture(0);
+      gl.bindTexture(tex, artwork);
+    }
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(tex, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  }
+  function resize(w, h) {
+    if (w === width && h === height && target) return;
+    if (!w || !h || Math.max(w, h) > limit) throw new RangeError("Unsupported backdrop dimensions");
+    width = w;
+    height = h;
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) throw new Error("WebGL canvas was clamped");
+    gl.viewport(0, 0, w, h);
+    gl.deleteFramebuffer(sourceFrame);
+    sourceFrame = retained = undefined;
+    gl.deleteTexture(target);
+    gl.deleteTexture(snapshot);
+    target = texture(1);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, tex, target, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error("Incomplete glass framebuffer");
+    }
+    snapshot = texture(Math.min(5, 1 + Math.floor(Math.log2(Math.max(w, h)))));
+  }
+  function draw(source, lenses, painting) {
+    if (disposed) throw new Error("Glass renderer disposed");
+    const {batches} = prepareLayers(lenses, source.width, source.height);
+    // Each layer gets an aligned range so drawing an overlapping neighbor
+    // cannot overwrite the parameters retained for the next frame.
+    const count = batches.reduce((sum, batch) => sum + batch.layers.length, 0);
+    if (count > capacity || (capacity > 32 && count < capacity / 4)) {
+      capacity = 2 ** Math.ceil(Math.log2(Math.max(1, count)));
+      gl.bufferData(block, capacity * stride, gl.DYNAMIC_DRAW);
+      materials.length = 0;
+      bound = -1;
+    }
+    materials.length = count;
+    let slot = 0;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    resize(source.width, source.height);
+    retained = planSnapshot(batches, painting, retained);
+    const base = retained && !retained.lower.length;
+    if (!retained?.reuse) {
+      damage.length = 0;
+      if (base) damage.push({x:0, y:0, width, height});
+      gl.bindTexture(tex, base ? snapshot : target);
+      gl.texSubImage2D(tex, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      filteredDepth = 0;
+    }
+    if (base || retained?.reuse) {
+      if (!sourceFrame) {
+        sourceFrame = gl.createFramebuffer();
+        if (!sourceFrame) throw new Error("Cannot allocate backdrop framebuffer");
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sourceFrame);
+        gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, tex, snapshot, 0);
+      } else gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sourceFrame);
+      // The offscreen target survives presentation. Restore exactly the
+      // previous scissors, including any old lens that moved or disappeared.
+      for (const {x, y, width:w, height:h} of damage) {
+        gl.blitFramebuffer(x, y, x+w, y+h, x, y, x+w, y+h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      }
+      damage.length = 0;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, frame);
+    }
+    gl.enable(gl.SCISSOR_TEST);
+    gl.bindTexture(tex, snapshot);
+    let previousDepth, usedScratch = false;
+    for (const batch of batches) {
+      const {updates, layers, depth} = batch;
+      const store = retained?.store && batch === batches.at(-1);
+      if (retained?.reuse && !store) {
+        slot += layers.length;
+        continue;
+      }
+      if (previousDepth !== depth) {
+        gl.texParameteri(tex, gl.TEXTURE_MAX_LEVEL, depth);
+        previousDepth = depth;
+      }
+      if (store && !base && !retained.reuse) {
+        // Keep the complete lower composition, including pixels outside
+        // this frame's read bounds, in the existing snapshot texture.
+        gl.copyTexSubImage2D(tex, 0, 0, 0, 0, 0, width, height);
+        filteredDepth = 0;
+      } else if (!store) {
+        // First copy the sampled region, then only intervening lens writes.
+        for (const {x, y, width: w, height: h} of updates) {
+          gl.copyTexSubImage2D(tex, 0, x, y, x, y, w, h);
+        }
+      }
+      // WebGL generates the entire level, including future lens positions.
+      if (depth && (!store || depth > filteredDepth)) {
+        gl.generateMipmap(tex);
+        filteredDepth = depth;
+      }
+      for (const {rect, values, image, content} of layers) {
+        if (store) damage.push(rect);
+        gl.scissor(rect.x, rect.y, rect.width, rect.height);
+        if (!sameMaterial(materials[slot], values)) {
+          gl.bufferSubData(block, slot * stride, values);
+          materials[slot] = values;
+        }
+        if (bound !== slot) {
+          gl.bindBufferRange(block, 0, uniforms, slot * stride, bytes);
+          bound = slot;
+        }
+        gl.useProgram(glass);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (image) {
+          if (!ink) {
+            ink = program(gl, foreground);
+            box = gl.getUniformLocation(ink, "box");
+          }
+          gl.useProgram(ink);
+          gl.uniform4fv(box, values.subarray(0, 4));
+          if (!content) usedScratch = true;
+          bindArtwork(slot, image, content);
+          gl.enable(gl.BLEND);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.disable(gl.BLEND);
+          gl.bindTexture(tex, snapshot);
+        }
+        if (!content && images.has(slot)) {
+          gl.deleteTexture(images.get(slot).handle);
+          images.delete(slot);
+        }
+        slot++;
+      }
+    }
+    for (const [index, {handle}] of images) {
+      if (index >= count) {
+        gl.deleteTexture(handle);
+        images.delete(index);
+      }
+    }
+    // Do not pin the last video frame after a switch to static artwork.
+    if (artwork && !usedScratch) {
+      gl.deleteTexture(artwork);
+      artwork = undefined;
+    }
+    gl.disable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    // Without a draw call Chromium can discard the first blit following
+    // presentation. Initialize the visible buffer when the last lens hides.
+    if (!count) gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.blitFramebuffer(0, 0, width, height, 0, height, width, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    check();
+  }
+  try {
+    glass = program(gl, fragment);
+    const index = gl.getUniformBlockIndex(glass, "GlassParameters");
+    if (gl.getActiveUniformBlockParameter(glass, index, gl.UNIFORM_BLOCK_DATA_SIZE) !== bytes) {
+      throw new Error("Unexpected glass uniform layout");
+    }
+    uniforms = gl.createBuffer();
+    frame = gl.createFramebuffer();
+    if (!frame || !uniforms) throw new Error("Cannot allocate WebGL resources");
+    gl.uniformBlockBinding(glass, index, 0);
+    gl.bindBuffer(block, uniforms);
+    gl.disable(gl.DITHER);
+    gl.disable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    check();
+    return {draw, destroy};
+  } catch (error) {
+    destroy();
+    throw error;
+  }
+}

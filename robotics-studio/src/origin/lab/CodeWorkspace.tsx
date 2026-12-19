@@ -1,0 +1,184 @@
+// @author: zqouva/makellik/sacredludt/anthropophagomania
+// @description: multi-file browser programming workspace
+// @purpose: edit, save, compile and run trusted language projects locally
+// @timestamp: 2026-12-06
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import crcHeader, { sdkLicense } from './unitree/crcSource';
+import { downloadFile } from './sourceFiles';
+import { executeRustPlayground, listRustCrates, rustCExample } from './rustPlayground';
+import { useAssetsStore } from '@/store/assetsStore';
+import { EMBEDDED_CODE_PATH, readEmbeddedCode } from './embeddedCode';
+import { FILE_BYTE_LIMIT, PROJECT_BYTE_LIMIT, PROJECT_FILE_LIMIT, isSupportedProjectTextFile, isTranslationUnit, validateCodeProject, type CodeFile, type CodeLanguage, type CodeProject } from './codeProject';
+
+const makeProject = (language: CodeLanguage, entry: string, files: CodeFile[], buildSources: string[] = []): CodeProject => ({ format: 'origincode', version: 1, language, entry, files, buildSources });
+const defaults: Record<CodeLanguage, CodeProject> = {
+  cpp: makeProject('cpp', 'src/main.cpp', [
+    { path: 'src/main.cpp', content: '#include <iostream>\n#include "report.h"\nint main() { std::cout << "Unitree sample checksum: " << sample_checksum() << "\\n"; }\n' },
+    { path: 'src/report.h', content: '#pragma once\nunsigned sample_checksum();\n' },
+    { path: 'src/report.cpp', content: '#include "report.h"\n#include <vendor/unitree/crc.h>\nunsigned sample_checksum() { const unsigned char data[] = {1, 2, 3}; return crc16_core(data, 3); }\n' },
+    { path: 'vendor/unitree/crc.h', content: crcHeader },
+    { path: 'vendor/unitree/LICENSE', content: sdkLicense },
+  ], ['src/main.cpp', 'src/report.cpp']),
+  c: makeProject('c', 'main.c', [{ path: 'main.c', content: '#include <stdio.h>\n#include "maths.h"\nint main(void) { printf("value: %d\\n", twice(21)); }\n' }, { path: 'maths.h', content: 'int twice(int value);\n' }, { path: 'maths.c', content: '#include "maths.h"\nint twice(int value) { return value * 2; }\n' }], ['main.c', 'maths.c']),
+  python: makeProject('python', 'main.py', [{ path: 'main.py', content: 'from motion_math import twice\nprint("value:", twice(21))\n' }, { path: 'motion_math.py', content: 'def twice(value):\n    return value * 2\n' }]),
+  rust: makeProject('rust', 'src/main.rs', [{ path: 'src/main.rs', content: 'mod math;\nfn main() { println!("value: {}", math::twice(21)); }\n' }, { path: 'src/math.rs', content: 'pub fn twice(value: i32) -> i32 { value * 2 }\n' }]),
+  wat: makeProject('wat', 'main.wat', [{ path: 'main.wat', content: '(module (func (export "main") (result i32) i32.const 42))\n' }]),
+};
+const pythonWatExample: CodeProject = { format: 'origincode', version: 1, language: 'python', entry: 'main.py', buildSources: [], pythonWat: 'math.wat', files: [
+  { path: 'main.py', content: 'from origin_wasm import twice\nprint("Python called WAT:", twice(21))\n' },
+  { path: 'math.wat', content: '(module (func (export "twice") (param i32) (result i32) local.get 0 i32.const 2 i32.mul))\n' },
+] };
+const mixedCppExample = makeProject('cpp', 'main.cpp', [
+  { path: 'main.cpp', content: '#include <iostream>\nextern "C" int twice(int);\nint main() { std::cout << "C++ called C: " << twice(21) << "\\n"; }\n' },
+  { path: 'math.c', content: 'int twice(int n) { return n * 2; }\n' },
+], ['main.cpp', 'math.c']);
+type Reply = { type: string; value?: number; loaded?: number; total?: number; message?: string; line?: string; output?: string; errors?: string[]; exitCode?: number | null; stdout?: string; stderr?: string; trap?: string | null; buffer?: ArrayBuffer; binary?: ArrayBuffer | null };
+const outputLimit = 32000;
+
+export default function CodeWorkspace() {
+  const embeddedText = useAssetsStore((state) => state.allFileContents[EMBEDDED_CODE_PATH]);
+  const [initialEmbedded] = useState(() => readEmbeddedCode(embeddedText));
+  const [attachedLanguage, setAttachedLanguage] = useState<CodeLanguage | null>(initialEmbedded?.language ?? null);
+  const lastEmbeddedText = useRef(embeddedText);
+  const [language, setLanguage] = useState<CodeLanguage>(initialEmbedded?.language ?? 'cpp');
+  const [projects, setProjects] = useState(() => initialEmbedded ? { ...defaults, [initialEmbedded.language]: initialEmbedded } : defaults), [active, setActive] = useState(initialEmbedded?.entry ?? defaults.cpp.entry);
+  const [newPath, setNewPath] = useState(''), [includeText, setIncludeText] = useState((initialEmbedded?.includeDirs ?? []).join('\n')), [input, setInput] = useState(''), [output, setOutput] = useState('');
+  const [rustBackend, setRustBackend] = useState<'local' | 'playground'>('local');
+  const [rustChannel, setRustChannel] = useState<'stable' | 'beta' | 'nightly'>('stable');
+  const [rustMode, setRustMode] = useState<'debug' | 'release'>('debug');
+  const [rustEdition, setRustEdition] = useState<'2021' | '2024'>('2021');
+  const [rustTests, setRustTests] = useState(false);
+  const remote = useRef<AbortController | null>(null);
+  const [running, setRunning] = useState(false), [binary, setBinary] = useState<ArrayBuffer | null>(null);
+  const worker = useRef<Worker | null>(null), timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const project = projects[language], file = project.files.find((item) => item.path === active) ?? project.files[0];
+  const dispose = () => { remote.current?.abort(); remote.current = null; worker.current?.terminate(); worker.current = null; if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  useEffect(() => () => { remote.current?.abort(); worker.current?.terminate(); if (timer.current) clearTimeout(timer.current); }, []);
+  const stop = () => { dispose(); setRunning(false); };
+  const writeEmbedded = (value: CodeProject) => { const text = JSON.stringify(value); lastEmbeddedText.current = text; useAssetsStore.getState().addFileContent(EMBEDDED_CODE_PATH, text); };
+  useEffect(() => {
+    if (embeddedText === lastEmbeddedText.current) return;
+    lastEmbeddedText.current = embeddedText;
+    const incoming = readEmbeddedCode(embeddedText);
+    setAttachedLanguage(incoming?.language ?? null);
+    if (!incoming) { setProjects(defaults); setLanguage('cpp'); setActive(defaults.cpp.entry); setIncludeText(''); setBinary(null); setOutput(''); return; }
+    setProjects((current) => ({ ...current, [incoming.language]: incoming })); setLanguage(incoming.language); setActive(incoming.entry); setIncludeText((incoming.includeDirs ?? []).join('\n')); setBinary(null); setOutput('Loaded code from robot project.');
+  }, [embeddedText]);
+  const update = (next: CodeProject) => { try { const valid = validateCodeProject(next); setProjects((current) => ({ ...current, [language]: valid })); if (language === attachedLanguage) writeEmbedded(valid); setBinary(null); return true; } catch (error) { setOutput(error instanceof Error ? error.message : 'Invalid project.'); return false; } };
+  const attach = () => { if (embeddedText && attachedLanguage !== language && !window.confirm('Replace the code attached to this robot project?')) return; const checked = validateCodeProject(project); writeEmbedded(checked); setAttachedLanguage(language); setOutput('Code attached. Save the robot project to keep your changes.'); };
+  const changeLanguage = (next: CodeLanguage) => { setLanguage(next); setActive(projects[next].entry); setIncludeText((projects[next].includeDirs ?? []).join('\n')); setOutput(''); setBinary(null); };
+  const append = (text: string) => setOutput((current) => (current + '\n' + text).slice(-outputLimit));
+  const start = (buildOnly = false) => {
+    let snapshot: CodeProject;
+    try { snapshot = validateCodeProject(project); } catch (error) { setOutput(String(error)); return; }
+    dispose(); setRunning(true); setBinary(null);
+    if (language === 'rust' && rustBackend === 'playground') {
+      const controller = new AbortController(); remote.current = controller; setOutput('Sending project to Rust Playground…');
+      timer.current = setTimeout(() => { if (remote.current === controller) { setOutput('Stopped: remote request timed out.'); stop(); } }, 90000);
+      void executeRustPlayground(snapshot, { channel: rustChannel, mode: rustMode, edition: rustEdition, tests: rustTests }, input, controller.signal).then((result) => {
+        if (remote.current !== controller) return;
+        setOutput([result.stdout, result.stderr, result.exitDetail, result.success ? 'Finished.' : 'Execution failed.'].filter(Boolean).join('\n').slice(0, outputLimit)); stop();
+      }).catch((error: unknown) => {
+        if (remote.current !== controller) return;
+        setOutput(error instanceof Error ? error.message : 'Rust Playground request failed.'); stop();
+      });
+      return;
+    }
+    setOutput('Loading local runtime…');
+    const base = new URL(import.meta.env.BASE_URL, window.location.href); let instance: Worker;
+    try {
+      instance = language === 'rust' ? new Worker(new URL('./rustWorker.ts', import.meta.url), { type: 'module' }) : language === 'python' ? new Worker(new URL('./pythonWorker.ts', import.meta.url), { type: 'module' }) : language === 'wat' ? new Worker(new URL('./watWorker.ts', import.meta.url), { type: 'module' }) : new Worker(new URL('./clangWorker.ts', import.meta.url), { type: 'module' });
+    } catch (error) { setOutput(error instanceof Error ? error.message : 'Could not start worker.'); setRunning(false); return; }
+    worker.current = instance;
+    const failAfter = (ms: number) => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { setOutput('Stopped: time limit reached.'); stop(); }, ms); };
+    failAfter(language === 'wat' ? 20000 : 180000);
+    instance.onmessage = (event: MessageEvent<Reply>) => {
+      if (worker.current !== instance) return;
+      const data = event.data;
+      if (data.type === 'progress') setOutput(`Loading local runtime: ${data.total ? `${data.loaded ?? 0}/${data.total} files` : `${Math.round((data.value ?? 0) * 100)}%`}`);
+      else if (data.type === 'ready') { setOutput('Running Rust…'); failAfter(30000); instance.postMessage({ type: 'run', project: snapshot, input }); }
+      else if (data.type === 'started') { setOutput(language === 'python' ? '' : 'Compiling and running…'); failAfter(language === 'python' ? (snapshot.pythonWat ? 30000 : 10000) : 45000); }
+      else if (data.type === 'output') append(data.line ?? '');
+      else if (data.type === 'done') { append('Finished.'); stop(); }
+      else if (data.type === 'result') {
+        const diagnostics = data.errors?.join('\n') ?? '';
+        const text = [data.output ?? data.stdout, data.output == null ? data.stderr : '', diagnostics, data.trap ? `Trap: ${data.trap}` : '', data.exitCode == null ? '' : `Exit code: ${data.exitCode}`].filter(Boolean).join('\n');
+        setOutput((text || 'Finished.').slice(0, outputLimit));
+        if (data.binary) { setBinary(data.binary); if (buildOnly) downloadFile(data.binary, 'program.wasm', 'application/wasm'); }
+        stop();
+      } else if (data.type === 'binary' && data.buffer) { downloadFile(data.buffer, 'program.wasm', 'application/wasm'); setOutput('Assembled program.wasm.'); stop(); }
+      else if (data.type === 'error') { setOutput((data.message ?? 'Runtime failed.').slice(0, outputLimit)); stop(); }
+    };
+    instance.onerror = (event) => { if (worker.current === instance) { setOutput(`Runtime failed: ${event.message || 'worker could not start.'}`); stop(); } };
+    if (language === 'rust') instance.postMessage({ type: 'init', base: new URL('origin-rust/', base).href });
+    else if (language === 'wat') instance.postMessage({ code: snapshot.files.find((item) => item.path === snapshot.entry)!.content, run: !buildOnly });
+    else if (language === 'python') instance.postMessage({ project: snapshot, input, base: new URL('origin-python/', base).href });
+    else instance.postMessage({ project: snapshot, input, base: new URL('origin-clang/', base).href, compileOnly: buildOnly });
+  };
+  const showCrates = () => {
+    dispose(); const controller = new AbortController(); remote.current = controller; setRunning(true); setOutput('Loading the Playground crate list…');
+    timer.current = setTimeout(() => { if (remote.current === controller) { setOutput('Crate list request timed out.'); stop(); } }, 30000);
+    void listRustCrates(controller.signal).then((crates) => { if (remote.current === controller) { setOutput(`Available Playground crates (${crates.length}; list may be truncated):\n${crates.join('\n')}`.slice(0, outputLimit)); stop(); } }).catch((error: unknown) => { if (remote.current === controller) { setOutput(error instanceof Error ? error.message : 'Could not load crates.'); stop(); } });
+  };
+  const addFile = () => { const path = newPath.trim(); const files = [...project.files, { path, content: '' }]; if (update({ ...project, files, buildSources: isTranslationUnit(path) ? [...project.buildSources, path] : project.buildSources })) { setActive(path); setNewPath(''); } };
+  const removeFile = () => {
+    if (project.files.length === 1 || file.path === project.entry || file.path === project.pythonWat) { setOutput('Keep at least one file; change the entry or Python WAT module before removing it.'); return; }
+    const files = project.files.filter((item) => item.path !== file.path);
+    if (update({ ...project, files, buildSources: project.buildSources.filter((item) => item !== file.path) })) setActive(files[0].path);
+  };
+  const importSources = async (event: ChangeEvent<HTMLInputElement>) => {
+    const source = event.target; const list = Array.from(source.files ?? []); const folder = source.hasAttribute('webkitdirectory'); source.value = '';
+    try {
+      if (list.length + project.files.length > PROJECT_FILE_LIMIT) throw new Error('Files exceed project count limit.');
+      let skipped = 0, size = 0; const incoming: CodeFile[] = [];
+      for (const item of list) {
+        const path = item.webkitRelativePath || item.name;
+        if (folder && !isSupportedProjectTextFile(path)) { skipped++; continue; }
+        if (item.size > FILE_BYTE_LIMIT || size + item.size > PROJECT_BYTE_LIMIT) throw new Error('Files exceed project size limits.');
+        const bytes = new Uint8Array(await item.arrayBuffer());
+        try {
+          if (bytes.includes(0)) throw new Error('Not a text file');
+          incoming.push({ path, content: new TextDecoder('utf-8', { fatal: true }).decode(bytes) }); size += item.size;
+        } catch { if (folder) skipped++; else throw new Error(`Binary or non-UTF-8 file: ${item.name}`); }
+      }
+      if (!incoming.length) throw new Error('No supported UTF-8 text files found.');
+      const next = { ...project, files: [...project.files, ...incoming], buildSources: project.buildSources };
+      if (update(next)) { setActive(incoming[0].path); setOutput(`Imported ${incoming.length} files${skipped ? `; skipped ${skipped} binary or unsupported files` : ''}.`); }
+    } catch (error) { setOutput(error instanceof Error ? error.message : 'Could not read source files.'); }
+  };
+  const openProject = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
+    try {
+      if (file.size > 50 * 1024 * 1024) throw new Error('Project archive exceeds 50 MiB.');
+      const incoming = validateCodeProject(JSON.parse(await file.text()));
+      setProjects((current) => ({ ...current, [incoming.language]: incoming })); setLanguage(incoming.language); setActive(incoming.entry); setIncludeText((incoming.includeDirs ?? []).join('\n')); if (incoming.language === attachedLanguage) writeEmbedded(incoming); setBinary(null); setOutput('Project opened.');
+    } catch (error) { setOutput(error instanceof Error ? error.message : 'Could not open project.'); }
+  };
+  return <section className="origin-code-workspace">
+    <div className="origin-code-heading"><div><h4>Browser coding workspace</h4><p>{language === attachedLanguage ? 'Attached to the robot project · save the robot project to keep edits' : 'Multi-file projects · not attached to this robot project'}</p></div><span className="origin-code-status">{running ? "Running" : "Ready"}</span></div>
+    <p className="origin-code-notice">Run trusted code only. No hardware connection.</p>
+    <label>Language <select aria-label="Programming language" value={language} disabled={running} onChange={(event) => changeLanguage(event.target.value as CodeLanguage)}><option value="cpp">C++20</option><option value="c">C17</option><option value="python">Python</option><option value="rust">Rust</option><option value="wat">WebAssembly text</option></select></label>
+    {language === 'rust' && rustBackend === 'playground' && <p className="origin-code-notice">Your project is sent to Rust Playground. Don’t send private code.</p>}
+    <details className="origin-runtime-details"><summary>Runtime details</summary>
+    <p>{language === 'rust' ? (rustBackend === 'local' ? 'Local Miri interprets Rust 2021 modules; no Cargo, external crates, threads or native firmware. Miri safety checks are disabled; first load about 57 MB.' : 'Remote mode sends every project file to play.rust-lang.org to compile and run on its servers. Only its preinstalled crates are available; its network, resource and manifest restrictions apply. Do not send private code. Standard input is not supported by this HTTP mode.') : language === 'python' ? 'Python uses Pyodide; installed browser runtime modules only. First load about 12 MB. Code can access browser APIs and network.' : language === 'wat' ? 'WAT is WebAssembly text, not ARM or x86 assembly. Run calls the main export of the selected entry module without imports.' : 'Clang builds WebAssembly/WASI, not native Linux or firmware. First load about 28 MB. Only selected C/C++ source files are linked. Imported SDK headers can require native-only dependencies.'}</p>
+    </details>
+    {language === 'rust' && <><label>Rust execution <select aria-label="Rust execution" value={rustBackend} disabled={running} onChange={(event) => setRustBackend(event.target.value as 'local' | 'playground')}><option value="local">Local browser (Miri)</option><option value="playground">Remote Rust Playground (native + curated crates)</option></select></label>{rustBackend === 'playground' && <><label>Channel <select aria-label="Rust channel" value={rustChannel} disabled={running} onChange={(event) => setRustChannel(event.target.value as typeof rustChannel)}><option value="stable">Stable</option><option value="beta">Beta</option><option value="nightly">Nightly</option></select></label><label>Mode <select aria-label="Rust build mode" value={rustMode} disabled={running} onChange={(event) => setRustMode(event.target.value as typeof rustMode)}><option value="debug">Debug</option><option value="release">Release</option></select></label><label>Edition <select aria-label="Rust edition" value={rustEdition} disabled={running} onChange={(event) => setRustEdition(event.target.value as typeof rustEdition)}><option value="2021">2021</option><option value="2024">2024</option></select></label><label><input type="checkbox" checked={rustTests} disabled={running} onChange={(event) => setRustTests(event.target.checked)} /> Run tests</label><button type="button" disabled={running} onClick={showCrates}>List available crates</button><button type="button" disabled={running} onClick={() => { if (window.confirm('Replace the current Rust project with the example?') && update(rustCExample)) { setActive(rustCExample.entry); setOutput('Loaded Rust + C + serde_json example; run remotely to compile.'); } }}>Load Rust + C example (replaces project)</button></>}</>}
+    {language === 'python' && <><label>Optional WAT module for Python <select aria-label="Python WAT module" value={project.pythonWat ?? ''} disabled={running} onChange={(event) => update({ ...project, pythonWat: event.target.value || undefined })}><option value="">None</option>{project.files.filter((item) => item.path.endsWith('.wat')).map((item) => <option key={item.path}>{item.path}</option>)}</select></label><p>Selected WAT must have no imports. Python can call exported functions via <code>from origin_wasm import function_name</code>; this is WebAssembly, not native Python extensions.</p><button type="button" disabled={running} onClick={() => { if (window.confirm('Replace the current Python project with the example?') && update(pythonWatExample)) { setActive(pythonWatExample.entry); setOutput('Loaded Python + WAT example.'); } }}>Load Python + WAT example (replaces project)</button></>}
+    <label>Project file <select aria-label="Project file" value={file.path} disabled={running} onChange={(event) => setActive(event.target.value)}>{project.files.map((item) => <option key={item.path}>{item.path}</option>)}</select></label>
+    <label>Source code<textarea aria-label="Source code" rows={10} disabled={running} value={file.content} onChange={(event) => update({ ...project, files: project.files.map((item) => item.path === file.path ? { ...item, content: event.target.value } : item) })} style={{ width: '100%', fontFamily: 'monospace' }} /></label>
+    <div className="origin-lab-actions"><button type="button" disabled={running} onClick={() => start()}>{language === 'rust' && rustBackend === 'playground' ? 'Send & run on Rust Playground' : 'Run project'}</button>{(language === 'wat' || language === 'cpp' || language === 'c') && <button type="button" disabled={running} onClick={() => start(true)}>Build &amp; download .wasm</button>}<button type="button" disabled={!running} onClick={() => { stop(); setOutput('Stopped.'); }}>Stop</button>{binary && <button type="button" onClick={() => downloadFile(binary, 'program.wasm', 'application/wasm')}>Download last build</button>}<button type="button" disabled={running} onClick={attach}>{language === attachedLanguage ? 'Update attached code' : 'Attach code to robot project'}</button><button type="button" onClick={() => downloadFile(JSON.stringify(project, null, 2), 'project.origincode', 'application/json')}>Save code project</button><label>Open code project <input type="file" aria-label="Open code project" accept=".origincode,application/json" disabled={running} onChange={(event) => void openProject(event)} /></label></div>
+    <details className="origin-runtime-details origin-build-details"><summary>Build settings</summary>
+    <label>Entry file <select aria-label="Entry file" value={project.entry} disabled={running} onChange={(event) => { const entry = event.target.value; update({ ...project, entry, buildSources: isTranslationUnit(entry) && !project.buildSources.includes(entry) ? [...project.buildSources, entry] : project.buildSources }); }}>{project.files.map((item) => <option key={item.path}>{item.path}</option>)}</select></label>
+    {(language === 'c' || language === 'cpp') && isTranslationUnit(file.path) && <label><input type="checkbox" checked={project.buildSources.includes(file.path)} disabled={running} onChange={(event) => update({ ...project, buildSources: event.target.checked ? [...project.buildSources, file.path] : project.buildSources.filter((item) => item !== file.path) })} /> Compile this source file</label>}
+    {(language === 'c' || language === 'cpp') && <><label>Include directories, one relative path per line<textarea aria-label="Include directories" rows={2} value={includeText} disabled={running} onChange={(event) => setIncludeText(event.target.value)} style={{ width: '100%', fontFamily: 'monospace' }} /></label><button type="button" disabled={running} onClick={() => { if (update({ ...project, includeDirs: includeText.split(/\r?\n/).map((value) => value.trim()).filter(Boolean) })) setOutput('Include directories applied.'); }}>Apply include directories</button></>}
+    </details>
+    {language === 'cpp' && <details className="origin-runtime-details"><summary>Examples and SDK notes</summary>
+    {language === 'cpp' && <button type="button" disabled={running} onClick={() => { if (window.confirm('Replace the current C++ project with the example?') && update(mixedCppExample)) { setActive(mixedCppExample.entry); setIncludeText(''); setOutput('Loaded C++ + C example.'); } }}>Load C++ + C example (replaces project)</button>}
+    {language === 'cpp' && <p>The starter includes Unitree SDK2’s unmodified CRC header as a local offline data example. The SDK’s native DDS libraries, networking and robot controls do not run here.</p>}
+    </details>}
+    <div className="origin-lab-actions"><label>New path <input aria-label="New file path" value={newPath} disabled={running} onChange={(event) => setNewPath(event.target.value)} placeholder="src/helper.cpp" /></label><button type="button" disabled={running} onClick={addFile}>Add file</button><button type="button" disabled={running} onClick={removeFile}>Remove file</button><label>Import files <input aria-label="Import source files" type="file" multiple disabled={running} onChange={(event) => void importSources(event)} /></label><label>Import folder <input aria-label="Import source folder" type="file" multiple {...{ webkitdirectory: "" }} disabled={running} onChange={(event) => void importSources(event)} /></label></div>
+    {language !== 'wat' && <label>Standard input<textarea aria-label="Standard input" rows={2} disabled={running} value={input} maxLength={8000} onChange={(event) => setInput(event.target.value)} style={{ width: '100%', fontFamily: 'monospace' }} /></label>}
+    <p className="origin-code-footnote">{language === attachedLanguage ? 'Save the robot project to keep code edits.' : 'Save or attach your code before closing.'} · 1,200 files / 8 MiB maximum</p>
+    <pre aria-live="polite" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{output}</pre>
+  </section>;
+}
