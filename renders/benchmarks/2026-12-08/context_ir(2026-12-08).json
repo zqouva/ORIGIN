@@ -1,0 +1,99 @@
+{
+  "seed": 12822977920885488283,
+  "palette": {
+    "name": "moon",
+    "bg": [
+      0.06,
+      0.082,
+      0.118
+    ],
+    "key": [
+      0.58,
+      0.76,
+      0.9
+    ],
+    "rim": [
+      0.82,
+      0.94,
+      1.0
+    ],
+    "warmth": 0.12
+  },
+  "lighting": {
+    "key_dir": [
+      -0.848,
+      -1.0
+    ],
+    "rim_strength": 0.565,
+    "contact_shadow": true
+  },
+  "mood": {
+    "name": "melancholy",
+    "shock": 1.0,
+    "react": 0.35,
+    "k_edge": 0.045,
+    "grain": 0.018
+  },
+  "subject": {
+    "kind": "girl",
+    "hair": [
+      0.172,
+      0.274,
+      0.439
+    ],
+    "hair_length": "medium",
+    "eyes": "open",
+    "eye_color": [
+      0.172,
+      0.274,
+      0.439
+    ],
+    "garment": "veil",
+    "pose": "3/4"
+  },
+  "companion": {
+    "species": "tiger",
+    "coat": [
+      0.129,
+      0.20550000000000002,
+      0.32925
+    ],
+    "eye": [
+      0.98,
+      0.84,
+      0.51
+    ],
+    "position": "right",
+    "scale": 0.42
+  },
+  "props": {
+    "halo": false,
+    "veil": true
+  },
+  "pde": {
+    "alpha": 1.3535,
+    "f": 0.0224,
+    "k": 0.0562,
+    "shock": 1.0,
+    "react": 0.35,
+    "k_edge": 0.045,
+    "grain": 0.018
+  },
+  "sections": {
+    "subject_definitions": [
+      "<Subject 1> is the girl, 3/4 view, medium hair in rgb(0.172, 0.274, 0.439), open eyes, wearing a veil.",
+      "<Subject 2> is the tiger companion, coat rgb(0.129, 0.206, 0.329), eye rgb(0.98, 0.84, 0.51), placed to her right."
+    ],
+    "summary": "[veil composition + companion] veil girl with blue tiger, moonlight, ink, melancholy \u2014 rendered by procedural guide + Oklab PDE.",
+    "retention_analysis": [
+      "<Subject 1>: fully_preserved \u2014 silhouette, hair mass, garment folds remain from guide.",
+      "<Subject 2>: fully_preserved \u2014 mass and eye glow retained through pyramid.",
+      "palette: preserved \u2014 single warm/cool split, never muddied (Oklab gradients)."
+    ],
+    "detailed_description": [
+      "[Shot 1] Background gradient (0.06, 0.082, 0.118), key light (0.58, 0.76, 0.9), rim (0.82, 0.94, 1.0) at strength 0.56. Mood melancholy: shock 1.00, reaction 0.35, edge K 0.045."
+    ],
+    "overall_soundscape": "(not applicable \u2014 still image)",
+    "non_diegetic_music": "(not applicable \u2014 still image)"
+  }
+}
