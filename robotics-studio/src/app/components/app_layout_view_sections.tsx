@@ -1,6 +1,8 @@
 import React, { Suspense } from 'react';
 import { BoundaryPanel } from '@/origin/BoundaryPanel';
 import { LabLauncher } from '@/origin/lab/LabLauncher';
+import { AnimationPanel } from '@/origin/animation/AnimationPanel';
+import { useAnimationPreview } from '@/origin/animation/animationPreview';
 
 import { AppLayoutOverlays } from './AppLayoutOverlays';
 import { FileDropOverlay } from './FileDropOverlay';
@@ -13,7 +15,6 @@ import { WorkspaceSidebars } from './workspace/WorkspaceSidebars';
 import { WorkspaceViewerLayer } from './workspace/WorkspaceViewerLayer';
 import { resolveDocumentLoadingOverlayTargetFileName } from '../utils/documentLoadProgress';
 import { SnapshotDialog } from '../utils/overlayLoaders';
-import { ROBOT_IMPORT_ACCEPT_ATTRIBUTE } from '@/shared/utils';
 import { isWorkspaceSelectionEditorLocked } from '@/core/robot';
 
 interface AppLayoutViewContentProps extends AppLayoutViewProps {
@@ -55,6 +56,7 @@ export function AppLayoutViewContent(props: AppLayoutViewContentProps) {
 
       <BoundaryPanel robot={props.viewer.sceneProjection.robotData} />
       <LabLauncher robot={props.viewer.sceneProjection.robotData} />
+      <AnimationPanel robot={props.viewer.sceneProjection.robotData} motion={props.viewer.jointMotionState ?? {}} document={props.viewer.selectedFile} />
       <SnapshotDialogSection snapshot={props.snapshot} />
       <AssemblyPreparationOverlaySection assemblyPreparation={props.assemblyPreparation} />
       <AppLayoutOverlaysSection overlays={props.overlays} />
@@ -86,7 +88,7 @@ function AppLayoutImportInputs({ importInputs }: Pick<AppLayoutViewProps, 'impor
     <>
       <input
         type="file"
-        accept={ROBOT_IMPORT_ACCEPT_ATTRIBUTE}
+        aria-label="Open project or file"
         ref={importInputs.importInputRef}
         className="hidden"
       />
@@ -154,6 +156,17 @@ function WorkspaceViewerSection({
   AppLayoutViewContentProps,
   'workspaceChrome' | 'viewer' | 'shouldSuppressDocumentLoadingOverlay'
 >) {
+  const animatedPose = useAnimationPreview((state) => state.pose);
+  // After a preview, explicitly restore joints whose canonical angle is implicit zero.
+  const animatedIds = React.useRef<string[]>([]);
+  if (animatedPose) animatedIds.current = Object.keys(animatedPose);
+  const animatedMotion = React.useMemo(() => {
+    if (!animatedPose && animatedIds.current.length === 0) return viewer.jointMotionState;
+    const overrides = Object.fromEntries(animatedIds.current
+      .filter((id) => viewer.sceneProjection.robotData.joints[id])
+      .map((id) => [id, { ...viewer.jointMotionState?.[id], angle: animatedPose?.[id] ?? viewer.jointMotionState?.[id]?.angle ?? viewer.sceneProjection.robotData.joints[id]?.angle ?? 0 }]));
+    return { ...viewer.jointMotionState, ...overrides };
+  }, [animatedPose, viewer.jointMotionState, viewer.sceneProjection]);
   return (
     <WorkspaceViewerLayer
       className={workspaceChrome.classNames.viewerLayer}
@@ -192,7 +205,7 @@ function WorkspaceViewerSection({
         onRuntimeSceneReadyForDisplay:
           viewer.viewerDocumentLifecycleCallbacks.onRuntimeSceneReadyForDisplay,
         jointAngleState: viewer.jointAngleState,
-        jointMotionState: viewer.jointMotionState,
+        jointMotionState: animatedMotion,
         selection: viewer.selection,
         focusTarget: viewer.focusTarget,
         isMeshPreview: viewer.selectedFile?.format === 'mesh',

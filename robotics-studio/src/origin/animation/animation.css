@@ -1,0 +1,14 @@
+.origin-animation-container { position: fixed; right: 16px; bottom: 72px; z-index: 80; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; color: var(--text-primary, #e9ecf2); }
+.origin-animation-launch, .origin-animation-panel { background: #15181e; border: 1px solid #39404c; box-shadow: 0 10px 30px #0007; border-radius: 8px; }
+.origin-animation-launch { padding: 9px 14px; color: #e9ecf2; font-size: 11px; font-weight: 700; }
+.origin-animation-panel { width: min(410px, calc(100vw - 32px)); max-height: min(65vh, 560px); overflow: auto; padding: 14px; font-size: 13px; }
+.origin-animation-panel header { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.origin-animation-panel p { color: #b7bfcb; margin: 8px 0; line-height: 1.45; }
+.origin-animation-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 9px 0; }
+.origin-animation-panel button, .origin-animation-panel input[type=number] { border: 1px solid #4a5260; background: #242a33; color: #f4f5f7; border-radius: 5px; padding: 5px 8px; }
+.origin-animation-panel button:disabled { opacity: .45; }
+.origin-animation-panel input[type=number] { width: 65px; }
+.origin-animation-panel input[type=range] { width: 100%; }
+.origin-animation-frames { display: flex; gap: 5px; flex-wrap: wrap; }
+.origin-animation-frames span { display: inline-flex; }
+.origin-animation-frames button { border-radius: 0; }

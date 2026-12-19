@@ -6,6 +6,7 @@ import { translations } from '@/shared/i18n';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import { useAssetsStore } from '@/store/assetsStore';
 import { EMBEDDED_CODE_PATH } from '@/origin/lab/embeddedCode';
+import { ANIMATION_PATH } from '@/origin/animation/animation';
 import {
   DEFAULT_JOINT,
   DEFAULT_LINK,
@@ -281,4 +282,15 @@ test('code edits after export capture cannot be marked saved', () => {
   } finally {
     useAssetsStore.setState({ allFileContents: previous });
   }
+});
+
+test('animation edits after project capture cannot be marked saved', () => {
+  const previous = useAssetsStore.getState().allFileContents;
+  try {
+    useAssetsStore.getState().addFileContent(ANIMATION_PATH, 'first');
+    const capture = captureProjectExportPersistenceSnapshot();
+    assert.equal(isProjectExportPersistenceSnapshotCurrent(capture), true);
+    useAssetsStore.getState().addFileContent(ANIMATION_PATH, 'edited');
+    assert.equal(isProjectExportPersistenceSnapshotCurrent(capture), false);
+  } finally { useAssetsStore.setState({ allFileContents: previous }); }
 });

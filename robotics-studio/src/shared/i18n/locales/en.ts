@@ -812,7 +812,7 @@ export const en: TranslationKeys = {
   theme: 'Theme',
   about: 'About',
   more: 'More',
-  importUspZipFile: 'Import File',
+  importUspZipFile: 'Open Project or File',
   switchLanguage: 'Switch Language',
   toggleTheme: 'Toggle Theme',
   light: 'Light',

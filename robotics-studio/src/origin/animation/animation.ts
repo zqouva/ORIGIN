@@ -1,0 +1,47 @@
+import { JointType, type RobotData } from '@/types';
+import type { ViewerJointMotionStateValue } from '@/shared/components/3d/robot/types';
+
+export const ANIMATION_PATH = 'origin/animation.json';
+export type Pose = Record<string, number>;
+export type Frame = { time: number; pose: Pose };
+export type Animation = { version: 1; frames: Frame[] };
+const empty = (): Animation => ({ version: 1, frames: [] });
+export function readAnimation(text: string | undefined): Animation {
+  if (!text || text.length > 1_000_000) return empty();
+  try {
+    const value: unknown = JSON.parse(text);
+    if (!value || typeof value !== 'object') return empty();
+    const a = value as Animation;
+    if (a.version !== 1 || !Array.isArray(a.frames) || a.frames.length > 100) return empty();
+    let last = -1;
+    for (const frame of a.frames) {
+      if (!frame || !Number.isFinite(frame.time) || frame.time < 0 || frame.time > 3600 || frame.time <= last || !frame.pose || typeof frame.pose !== 'object' || Array.isArray(frame.pose) || Object.keys(frame.pose).length > 1000 || Object.values(frame.pose).some(n => typeof n !== 'number' || !Number.isFinite(n))) return empty();
+      last = frame.time;
+    }
+    return a;
+  } catch { return empty(); }
+}
+export function capturePose(robot: RobotData, motion: Record<string, ViewerJointMotionStateValue>): Pose {
+  const result: Pose = {};
+  for (const [id, joint] of Object.entries(robot.joints)) {
+    if (![JointType.REVOLUTE, JointType.CONTINUOUS, JointType.PRISMATIC].includes(joint.type)) continue;
+    const angle = motion[id]?.angle ?? joint.angle ?? 0;
+    if (Number.isFinite(angle)) result[id] = angle;
+  }
+  return result;
+}
+/** Missing joint keys inherit the current workspace pose, not the next keyframe. */
+export function interpolate(frames: Frame[], time: number, baseline: Pose = {}): Pose {
+  if (!frames.length) return {};
+  const ids = new Set(frames.flatMap(frame => Object.keys(frame.pose)));
+  const fullPose = (frame: Frame): Pose => Object.fromEntries(
+    [...ids].map(id => [id, frame.pose[id] ?? baseline[id] ?? 0]),
+  );
+  if (time <= frames[0].time) return fullPose(frames[0]);
+  const last = frames[frames.length - 1];
+  if (time >= last.time) return fullPose(last);
+  const index = frames.findIndex(frame => frame.time >= time);
+  const a = fullPose(frames[index - 1]), b = fullPose(frames[index]);
+  const t = (time - frames[index - 1].time) / (frames[index].time - frames[index - 1].time);
+  return Object.fromEntries([...ids].map(id => [id, a[id] + (b[id] - a[id]) * t]));
+}

@@ -140,7 +140,7 @@ export function classifyImportInput(files: ImportInputFiles): ClassifiedImportIn
 
   const rawInputFiles = Array.from(files);
   const projectInputFiles = rawInputFiles.filter((file) =>
-    ['.originproj', '.usp'].some((extension) => file.name.toLowerCase().endsWith(extension)),
+    ['.originproj', '.originproj.zip', '.usp', '.usp.zip'].some((extension) => file.name.toLowerCase().endsWith(extension)),
   );
   const candidateInputFiles = rawInputFiles.filter((file) =>
     isRobotImportCandidatePath(resolveImportSourceFilePath(file)),

@@ -11,6 +11,7 @@ import { createSingleComponentWorkspace } from '@/core/robot';
 import { useWorkspaceStore } from '@/store/workspaceStore';
 import { useAssetsStore } from '@/store/assetsStore';
 import { EMBEDDED_CODE_PATH } from '@/origin/lab/embeddedCode';
+import { ANIMATION_PATH } from '@/origin/animation/animation';
 import { setRegressionBeforeUnloadPromptSuppressed } from '@/shared/debug/regressionBridge';
 import { markUnsavedChangesBaselineSaved } from '@/app/utils/unsavedChangesBaseline';
 
@@ -457,4 +458,18 @@ test('attached code edits participate in the project saved baseline', () => {
     useAssetsStore.setState({ allFileContents: previous });
     env.restore();
   }
+});
+
+test('animation changes are unsaved project changes', () => {
+  const env = installDomEnvironment();
+  const previous = useAssetsStore.getState().allFileContents;
+  resetStoresToBaseline();
+  const rendered = renderHook();
+  try {
+    assert.equal(rendered.hook.hasUnsavedChanges, false);
+    flushSync(() => useAssetsStore.getState().addFileContent(ANIMATION_PATH, 'changed'));
+    assert.equal(rendered.hook.hasUnsavedChanges, true);
+    flushSync(() => rendered.hook.markCurrentStateSaved());
+    assert.equal(rendered.hook.hasUnsavedChanges, false);
+  } finally { rendered.cleanup(); useAssetsStore.setState({ allFileContents: previous }); env.restore(); }
 });

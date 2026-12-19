@@ -165,7 +165,7 @@ test('empty import is skipped without touching workspace', async () => {
   }
 });
 
-for (const extension of ['originproj', 'usp']) {
+for (const extension of ['originproj', 'originproj.zip', 'usp', 'usp.zip']) {
  test(`${extension} import restores canonical workspace/history/assets once`, async () => {
   resetStores();
   const importedSelections: Array<string | null> = [];

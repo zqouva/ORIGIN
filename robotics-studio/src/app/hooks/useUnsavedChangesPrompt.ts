@@ -10,6 +10,7 @@ import { useWorkspaceStore } from '@/store/workspaceStore';
 import type { AssemblyState } from '@/types';
 import { useAssetsStore } from '@/store/assetsStore';
 import { EMBEDDED_CODE_PATH } from '@/origin/lab/embeddedCode';
+import { ANIMATION_PATH } from '@/origin/animation/animation';
 
 function createWorkspaceSnapshotReader() {
   // Retain only the latest immutable workspace, not serialized copies of every
@@ -29,15 +30,16 @@ export function useUnsavedChangesPrompt() {
     getWorkspaceSnapshot(state.workspace),
   );
   const currentCode = useAssetsStore((state) => state.allFileContents[EMBEDDED_CODE_PATH]);
-  const [baseline, setBaseline] = useState(() => ({ workspace: currentSnapshot, code: currentCode }));
+  const currentAnimation = useAssetsStore((state) => state.allFileContents[ANIMATION_PATH]);
+  const [baseline, setBaseline] = useState(() => ({ workspace: currentSnapshot, code: currentCode, animation: currentAnimation }));
   const [beforeUnloadPromptSuppressed, setBeforeUnloadPromptSuppressed] = useState(() =>
     isRegressionBeforeUnloadPromptSuppressed(),
   );
 
   const markCurrentStateSaved = useCallback(() => {
-    setBaseline({ workspace: getWorkspaceSnapshot(useWorkspaceStore.getState().workspace), code: useAssetsStore.getState().allFileContents[EMBEDDED_CODE_PATH] });
+    setBaseline({ workspace: getWorkspaceSnapshot(useWorkspaceStore.getState().workspace), code: useAssetsStore.getState().allFileContents[EMBEDDED_CODE_PATH], animation: useAssetsStore.getState().allFileContents[ANIMATION_PATH] });
   }, [getWorkspaceSnapshot]);
-  const hasUnsavedChanges = currentSnapshot !== baseline.workspace || currentCode !== baseline.code;
+  const hasUnsavedChanges = currentSnapshot !== baseline.workspace || currentCode !== baseline.code || currentAnimation !== baseline.animation;
 
   useEffect(() => {
     registerUnsavedChangesBaselineMarker(markCurrentStateSaved);

@@ -3,6 +3,7 @@ import { useWorkspaceStore } from '@/store/workspaceStore';
 import type { AssemblyState, WorkspaceHistory } from '@/types';
 import { useAssetsStore } from '@/store/assetsStore';
 import { EMBEDDED_CODE_PATH } from '@/origin/lab/embeddedCode';
+import { ANIMATION_PATH } from '@/origin/animation/animation';
 
 import { flushPendingHistory } from '../../utils/pendingHistory';
 
@@ -12,6 +13,7 @@ export interface ProjectExportPersistenceSnapshot {
   revision: number;
   persistenceToken: string;
   embeddedCode: string | undefined;
+  animation: string | undefined;
 }
 
 function createPersistenceToken(
@@ -55,6 +57,7 @@ export function captureProjectExportPersistenceSnapshot(): ProjectExportPersiste
     revision: store.revision,
     persistenceToken: createPersistenceToken(workspace, workspaceHistory),
     embeddedCode: useAssetsStore.getState().allFileContents[EMBEDDED_CODE_PATH],
+    animation: useAssetsStore.getState().allFileContents[ANIMATION_PATH],
   };
 }
 
@@ -67,6 +70,7 @@ export function isProjectExportPersistenceSnapshotCurrent(
     store.transaction === null
     && store.revision === capture.revision
     && useAssetsStore.getState().allFileContents[EMBEDDED_CODE_PATH] === capture.embeddedCode
+    && useAssetsStore.getState().allFileContents[ANIMATION_PATH] === capture.animation
     && createPersistenceToken(store.workspace, store.history) === capture.persistenceToken
   );
 }
