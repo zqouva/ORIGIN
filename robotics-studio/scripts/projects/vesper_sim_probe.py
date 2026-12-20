@@ -54,6 +54,18 @@ def probe(project: Path, seconds: float):
         qadr = model.jnt_qposadr[ids]
         vadr = model.jnt_dofadr[ids]
         effort = np.array([robot['joints'][name]['limit']['effort'] for name in names])
+        initial = mujoco.MjData(model)
+        initial.qpos[2] += 1
+        mujoco.mj_forward(model, initial)
+        initial_self_contacts = []
+        for contact in initial.contact[:initial.ncon]:
+            b1, b2 = (int(model.geom_bodyid[contact.geom1]), int(model.geom_bodyid[contact.geom2]))
+            if b1 and b2 and contact.dist < -1e-6:
+                initial_self_contacts.append({
+                    'body1': mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, b1),
+                    'body2': mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, b2),
+                    'penetration_m': round(float(-contact.dist), 6),
+                })
         results = {}
         for mode in ('passive', 'neutral_pd'):
             data = mujoco.MjData(model)
@@ -74,7 +86,7 @@ def probe(project: Path, seconds: float):
                              'finite': bool(np.isfinite(data.qpos).all() and np.isfinite(data.qvel).all())}
         return {'model': project.name, 'duration_seconds': seconds, 'mass_kg': round(float(sum(model.body_mass)), 3),
                 'joints_including_free_base': int(model.njnt), 'mjcf_actuators': int(model.nu),
-                'preview_initial_root_height_m': 1, 'results': results}
+                'preview_initial_root_height_m': 1, 'initial_self_penetrations': initial_self_contacts, 'results': results}
 
 
 def main():
