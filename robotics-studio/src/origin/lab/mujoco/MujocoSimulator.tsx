@@ -7,6 +7,7 @@ import {MujocoPhysics} from './physics';
 import {loadMujocoRuntime} from './runtime';
 import {buildMujocoProject} from './projectModel';
 import {applyMujocoTargets, type MujocoDialJoint} from './dialMujoco';
+import {selectControlJointIndices} from './controlJointSelection';
 import type {MujocoAsset} from './physics';
 
 type AppliedControl={joints:MujocoDialJoint[];targets:number[]}|null;
@@ -67,13 +68,14 @@ export default function MujocoSimulator({robot}:{robot:RobotData}) {
  useEffect(()=>{
   if(!sim||!source||!running||!controlOn)return;
   if(!sim.model.njnt||sim.model.jnt_type[0]!==0){setControlStatus('DIAL requires a free base.');setControlOn(false);return;}
-  const byName=new Map(Object.values(robot.joints).map(j=>[j.name,j]));const joints:MujocoDialJoint[]=[];
-  for(let id=0;id<sim.model.njnt&&joints.length<12;id++){
+  const byName=new Map(Object.values(robot.joints).map(j=>[j.name,j]));const candidates:Array<{name:string;joint:MujocoDialJoint}>=[];
+  for(let id=0;id<sim.model.njnt;id++){
    if(![2,3].includes(sim.model.jnt_type[id])||!sim.model.jnt_limited[id])continue;
    const name=sim.mj.mj_id2name(sim.model,sim.mj.mjtObj.mjOBJ_JOINT.value,id),joint=byName.get(name),effort=joint?.limit?.effort;
    const lower=sim.model.jnt_range[id*2],upper=sim.model.jnt_range[id*2+1],qpos=sim.model.jnt_qposadr[id],dof=sim.model.jnt_dofadr[id];
-   if(effort!=null&&Number.isFinite(effort)&&effort>0&&upper>lower&&qpos>=7&&dof>=6)joints.push({qpos,dof,lower,upper,effort});
+   if(effort!=null&&Number.isFinite(effort)&&effort>0&&upper>lower&&qpos>=7&&dof>=6)candidates.push({name,joint:{qpos,dof,lower,upper,effort}});
   }
+  const joints=selectControlJointIndices(candidates.map(c=>c.name)).map(index=>candidates[index].joint);
   if(!joints.length){setControlStatus('No limited joints with an authored effort limit.');setControlOn(false);return;}
   let alive=true,pending=false,seed=1;let timer:number|undefined;
   let worker:Worker;try{worker=new Worker(new URL('./dial.worker.ts',import.meta.url),{type:'module'});}catch{setControlStatus('MuJoCo controller worker unavailable.');setControlOn(false);return;}
