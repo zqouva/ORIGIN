@@ -161,9 +161,10 @@ class Robot:
 def make_urdf(r):
  rows=['<?xml version="1.0"?>',f'<robot name="vesper_{r.v}">','<!-- ORIGIN original concept; simulation only; not a hardware specification. -->']
  def xyz(d):return ' '.join(str(d[k]) for k in ('x','y','z'))
+ def rpy(d):return ' '.join(str(d[k]) for k in ('r','p','y'))
  def visual(v,tag):
   if v['type']=='none':return
-  rows.append(f'    <{tag}><origin xyz="{xyz(v["origin"]["xyz"])}" rpy="0 0 0"/><geometry>')
+  rows.append(f'    <{tag}><origin xyz="{xyz(v["origin"]["xyz"])}" rpy="{rpy(v["origin"]["rpy"])}"/><geometry>')
   if v['type']=='mesh':rows.append(f'      <mesh filename="{v["meshPath"]}"/>')
   elif v['type']=='box':rows.append(f'      <box size="{xyz(v["dimensions"])}"/>')
   rows.append('    </geometry>')
@@ -171,11 +172,11 @@ def make_urdf(r):
    color=v['color'];rgba=' '.join(str(int(color[i:i+2],16)/255) for i in (1,3,5))+' 1';rows.append(f'    <material name="{color[1:]}"><color rgba="{rgba}"/></material>')
   rows.append(f'    </{tag}>')
  for n,l in r.links.items():
-  rows.append(f'  <link name="{n}">');it=l['inertial'];i=it['inertia'];rows.append(f'    <inertial><origin xyz="{xyz(it["origin"]["xyz"])}" rpy="0 0 0"/><mass value="{it["mass"]}"/><inertia '+ ' '.join(f'{k}="{v}"' for k,v in i.items())+'/></inertial>')
+  rows.append(f'  <link name="{n}">');it=l['inertial'];i=it['inertia'];rows.append(f'    <inertial><origin xyz="{xyz(it["origin"]["xyz"])}" rpy="{rpy(it["origin"]["rpy"])}"/><mass value="{it["mass"]}"/><inertia '+ ' '.join(f'{k}="{v}"' for k,v in i.items())+'/></inertial>')
   for v in [l['visual']]+l['visualBodies']:visual(v,'visual')
   visual(l['collision'],'collision');rows.append('  </link>')
  for n,j in r.joints.items():
-  rows.append(f'  <joint name="{n}" type="{j["type"]}"><parent link="{j["parentLinkId"]}"/><child link="{j["childLinkId"]}"/><origin xyz="{xyz(j["origin"]["xyz"])}" rpy="0 0 0"/>')
+  rows.append(f'  <joint name="{n}" type="{j["type"]}"><parent link="{j["parentLinkId"]}"/><child link="{j["childLinkId"]}"/><origin xyz="{xyz(j["origin"]["xyz"])}" rpy="{rpy(j["origin"]["rpy"])}"/>')
   if j['type']!='fixed':
    rows.append(f'    <axis xyz="{xyz(j["axis"])}"/><limit '+ ' '.join(f'{k}="{v}"' for k,v in j['limit'].items())+'/><dynamics damping="0.15" friction="0.02"/>')
   rows.append('  </joint>')
@@ -198,4 +199,5 @@ def write(variant):
   z.writestr('README.md',notice);z.writestr('output/'+name,urdf);z.writestr('library/files/'+name,urdf)
   for p,b in assets.items():z.writestr('assets/files/'+p,b);z.writestr('output/'+p,b)
  print(OUT/filename,'links',len(r.links),'joints',len(r.joints),'mass',round(sum(v['inertial']['mass'] for v in r.links.values()),2),'meshes',len(assets))
-write('original');write('dual')
+if __name__ == '__main__':
+ write('original');write('dual')
