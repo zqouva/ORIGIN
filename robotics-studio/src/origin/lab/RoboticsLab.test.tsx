@@ -22,8 +22,8 @@ test('lab rejects unsupported robot geometry, changes tabs, and closes with esca
   const button = (label: string) => Array.from(dom.window.document.querySelectorAll('button')).find((element) => element.textContent === label)!;
   try {
     await act(async () => { root.render(createElement(RoboticsLab, { robot, onClose: () => { closed = true; } })); });
-    assert.match(dom.window.document.body.textContent!, /3D robot contact simulator/);
-    await act(async () => { button('Prepare current robot').click(); });
+    assert.match(dom.window.document.body.textContent!, /Simulation/);
+    await act(async () => { button('Start simulation').click(); });
     for (let i = 0; i < 100 && !dom.window.document.querySelector('[role=alert]'); i++) {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
     }

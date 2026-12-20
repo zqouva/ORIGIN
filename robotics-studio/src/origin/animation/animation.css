@@ -12,3 +12,10 @@
 .origin-animation-frames { display: flex; gap: 5px; flex-wrap: wrap; }
 .origin-animation-frames span { display: inline-flex; }
 .origin-animation-frames button { border-radius: 0; }
+.origin-animation-panel select { background: #242a33; color: #f4f5f7; border: 1px solid #4a5260; border-radius: 5px; padding: 5px; max-width: 150px; }
+.origin-motion-rig { padding: 8px 0; border-bottom: 1px solid #39404c; }
+.origin-motion-rig small { color: #aab3c2; }
+.origin-motion-rig summary { cursor: pointer; margin-bottom: 7px; }
+.origin-motion-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 8px; }
+.origin-motion-grid label { display: grid; gap: 3px; }
+.origin-animation-frames { max-height: 90px; overflow: auto; }

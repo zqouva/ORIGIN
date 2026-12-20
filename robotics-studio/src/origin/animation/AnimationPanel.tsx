@@ -1,15 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RobotData, RobotFile } from '@/types';
 import type { ViewerJointMotionStateValue } from '@/shared/components/3d/robot/types';
 import { useAssetsStore } from '@/store/assetsStore';
 import { ANIMATION_PATH, capturePose, interpolate, readAnimation, type Animation, type Frame } from './animation';
 import { useAnimationPreview } from './animationPreview';
 import './animation.css';
+import { useWorkbenchStore } from '../workbench/workbenchStore';
+import { buildMotion, defaultProfile, ROLES, type MotionProfile, type Role } from './procedural';
+import { analyzeTopology } from '../sutura/robotBoundary';
 
 export function AnimationPanel({ robot, motion, document }: { robot: RobotData; motion: Record<string, ViewerJointMotionStateValue>; document: RobotFile | null }) {
+  const boundary = useMemo(() => { try { return analyzeTopology(robot.links, robot.joints); } catch { return null; } }, [robot.links, robot.joints]);
   const stored = useAssetsStore(s => s.allFileContents[ANIMATION_PATH]);
   const [animation, setAnimation] = useState(() => readAnimation(stored));
-  const [open, setOpen] = useState(false), [playing, setPlaying] = useState(false), [loop, setLoop] = useState(true);
+  const open = useWorkbenchStore(s => s.tool === 'animation');
+  const close = useWorkbenchStore(s => s.close);
+  const [playing, setPlaying] = useState(false), [loop, setLoop] = useState(true);
+  const [profile, setProfile] = useState<MotionProfile>(() => animation.profile ?? defaultProfile(robot));
   const [time, setTime] = useState(0), [captureTime, setCaptureTime] = useState('0');
   const [message, setMessage] = useState('');
   const ownWrite = useRef(stored), timeRef = useRef(0), playingRef = useRef(false), previousMotion = useRef(motion);
@@ -21,9 +28,10 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
   const stop = useCallback(() => { playingRef.current = false; setPlaying(false); setPreview(null); }, [setPreview]);
   useEffect(() => {
     if (stored === ownWrite.current) return;
-    ownWrite.current = stored; setAnimation(readAnimation(stored)); stop(); timeRef.current = 0; setTime(0); setCaptureTime('0'); setMessage('');
+    ownWrite.current = stored; const incoming = readAnimation(stored); setAnimation(incoming); setProfile(incoming.profile ?? defaultProfile(robot)); stop(); timeRef.current = 0; setTime(0); setCaptureTime('0'); setMessage('');
   }, [stored, stop]);
-  useEffect(() => { stop(); }, [document, stop]);
+  useEffect(() => { stop(); if (!stored) setProfile(defaultProfile(robot)); }, [document, stop]);
+  useEffect(() => { if (!open) stop(); }, [open, stop]);
   // Moving a workspace joint exits preview so the sliders remain authoritative.
   useEffect(() => { if (previousMotion.current !== motion) { previousMotion.current = motion; if (useAnimationPreview.getState().pose) stop(); } }, [motion, stop]);
   useEffect(() => () => { playingRef.current = false; useAnimationPreview.getState().setPose(null); }, []);
@@ -42,8 +50,8 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [playing, setPreview, stop]);
-  const save = (frames: Frame[]) => {
-    const next: Animation = { version: 1, frames }; const text = JSON.stringify(next);
+  const save = (frames: Frame[], nextProfile = profile) => {
+    const next: Animation = { version: 1, frames, profile: nextProfile }; const text = JSON.stringify(next);
     ownWrite.current = text; useAssetsStore.getState().addFileContent(ANIMATION_PATH, text); setAnimation(next);
   };
   const capture = () => {
@@ -63,14 +71,24 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
     const end = { ...start, [id]: Math.max(lower, Math.min(upper, start[id] + 0.5 <= upper ? start[id] + 0.5 : start[id] - 0.5)) };
     stop(); save([{time:0,pose:start},{time:1,pose:end},{time:2,pose:start}]); timeRef.current = 0; setTime(0); setMessage(`Example moves ${joint.name || id}.`);
   };
+  const generate = () => {
+    try {
+      const frames = buildMotion(robot, capturePose(robot, motion), profile);
+      if (animation.frames.length && !window.confirm('Replace the current keyframes with this pattern?')) return;
+      stop(); save(frames); timeRef.current = 0; setTime(0); setMessage('Motion generated. Press Play.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not generate motion.'); }
+  };
   const seek = (next: number) => { timeRef.current = next; setTime(next); setPreview(interpolate(animation.frames, next, baselineRef.current)); };
   const end = animation.frames.at(-1)?.time ?? 0;
   return <div className="origin-animation-container">
-    <button className="origin-animation-launch" type="button" onClick={() => { if (open) stop(); setOpen(!open); }} aria-expanded={open}>ANIMATION</button>
     {open && <section className="origin-animation-panel" aria-label="Animation editor">
-      <header><strong>Animation</strong><button type="button" aria-label="Close animation" onClick={() => { stop(); setOpen(false); }}>×</button></header>
-      <p>Pose joints with the sliders, then capture keyframes. Playback is a visual preview, not physics or robot control.</p>
-      <div className="origin-animation-row"><button type="button" onClick={demo}>Create example</button><label>Time (s) <input aria-label="Keyframe time" type="number" min="0" max="3600" step="0.1" value={captureTime} onChange={e => setCaptureTime(e.target.value)} /></label><button type="button" onClick={capture}>Capture pose</button></div>
+      <header><strong>Animation</strong><button type="button" aria-label="Close animation" onClick={() => { stop(); close(); }}>×</button></header>
+      <div className="origin-motion-rig">
+        <div className="origin-animation-row"><label>Pattern <select aria-label="Motion pattern" value={profile.pattern} onChange={e => setProfile({ ...profile, pattern: e.target.value as MotionProfile['pattern'] })}><option value="stride">Stride</option><option value="wave">Wave</option><option value="breathe">Idle</option></select></label><label>Intensity <input aria-label="Motion intensity" type="number" min="0" max="2" step="0.05" value={profile.amplitude} onChange={e => setProfile({...profile, amplitude: Number(e.target.value)})}/></label><label>Seconds <input aria-label="Motion duration" type="number" min="0.2" max="60" step="0.1" value={profile.duration} onChange={e => setProfile({...profile, duration: Number(e.target.value)})}/></label></div>
+        <details><summary>Map motion channels</summary><div className="origin-motion-grid">{ROLES.map((role: Role) => <label key={role}>{({leftLeg:'Left leg',rightLeg:'Right leg',leftArm:'Left arm',rightArm:'Right arm'})[role]} <select aria-label={`Map ${role}`} value={profile.rig[role]} onChange={e => setProfile({...profile, rig:{...profile.rig,[role]:e.target.value}})}><option value="">None</option>{Object.keys(baseline).map(id => <option key={id} value={id}>{robot.joints[id]?.name || id}</option>)}</select><small>SUTURA class {boundary?.classByLink[robot.joints[profile.rig[role]]?.childLinkId] ?? '—'}</small></label>)}</div><button type="button" onClick={() => { save(animation.frames); setMessage('Motion rig saved.'); }}>Save rig</button></details>
+        <button type="button" onClick={generate}>Generate motion</button> <small>Visual only · no balance or hardware control</small>
+      </div>
+      <div className="origin-animation-row"><button type="button" onClick={demo}>Example</button><label>Time (s) <input aria-label="Keyframe time" type="number" min="0" max="3600" step="0.1" value={captureTime} onChange={e => setCaptureTime(e.target.value)} /></label><button type="button" onClick={capture}>Capture pose</button></div>
       <div className="origin-animation-row"><button type="button" disabled={animation.frames.length < 2 || end <= 0} onClick={() => { if (playing) { stop(); } else { if (timeRef.current >= end) { timeRef.current = 0; setTime(0); } playingRef.current = true; setPlaying(true); } }}>{playing ? 'Stop' : 'Play'}</button><button type="button" onClick={() => { stop(); timeRef.current = 0; setTime(0); }}>Reset preview</button><label><input type="checkbox" checked={loop} onChange={e => setLoop(e.target.checked)} /> Loop</label><span>{time.toFixed(2)} / {end.toFixed(2)} s</span></div>
       <input aria-label="Animation timeline" type="range" min="0" max={end || 1} step="0.01" disabled={!animation.frames.length} value={Math.min(time,end || 1)} onChange={e => { if (playing) stop(); seek(Number(e.target.value)); }} />
       <div className="origin-animation-frames">{animation.frames.map(frame => <span key={frame.time}><button type="button" onClick={() => { stop(); seek(frame.time); setCaptureTime(String(frame.time)); }}>{frame.time.toFixed(2)}s</button><button type="button" aria-label={`Delete keyframe ${frame.time} seconds`} onClick={() => { stop(); save(animation.frames.filter(f => f.time !== frame.time)); }}>×</button></span>)}</div>

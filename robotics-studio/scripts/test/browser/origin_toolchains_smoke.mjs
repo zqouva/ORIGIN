@@ -22,7 +22,7 @@ try {
   const click = async (text) => page.evaluate((label) => { const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === label); if (!button) throw new Error(`Missing button ${label}`); button.click(); }, text);
   const setText = async (selector, value) => { await page.click(selector); await page.keyboard.down('Control'); await page.keyboard.press('A'); await page.keyboard.up('Control'); await page.keyboard.type(value); };
   const waitOutput = async (value, timeout = 90000) => { try { await page.waitForFunction((text) => [...document.querySelectorAll('pre')].some((element) => element.textContent.includes(text)), { timeout }, value); } catch (error) { console.error('Expected', value, 'output:', await page.$$eval('pre', (nodes) => nodes.map((node) => node.textContent)), 'page errors:', errors); throw error; } };
-  await waitButton('ROBOTICS LAB'); await click('ROBOTICS LAB'); await waitButton('tools'); await click('tools');
+  await page.waitForSelector('button[aria-label="Toolbox"]', {timeout:120000}); await page.click('button[aria-label="Toolbox"]'); await page.click('button[aria-label="Code"]'); await waitButton('Plain editor'); await click('Plain editor');
   console.log('Compile Unitree starter'); await click('Run project'); await waitOutput('Unitree sample checksum: 24929');
   console.log('Build .wasm'); await click('Build & download .wasm'); await waitOutput('Compiled WASI WebAssembly.');
   let wasm; for (let i = 0; i < 60; i++) { try { wasm = await readFile(path.join(downloadDir, 'program.wasm')); break; } catch { await new Promise((r) => setTimeout(r, 100)); } } assert.ok(wasm, 'Wasm download missing'); assert.equal(WebAssembly.validate(wasm), true);

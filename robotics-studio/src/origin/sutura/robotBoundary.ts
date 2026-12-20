@@ -23,5 +23,5 @@ export function analyzeTopology(links: Record<string, unknown>, joints: Record<s
   const read = children.map((child) => child.length === 0 ? 0 : child.length === 1 ? 1 : 2);
   const firstChild = children.map((child, i) => child[0] ?? i);
   const result = refine({read, actions: [parents, firstChild]});
-  return {links: ids.length, classes: new Set(result.core).size, rounds: result.rounds.length};
+  return {links: ids.length, classes: new Set(result.core).size, rounds: result.rounds.length, classByLink: Object.fromEntries(ids.map((id, index) => [id, result.core[index]]))};
 }

@@ -25,7 +25,7 @@ try {
   const chooserPromise = page.waitForFileChooser(); await click('Open Project or File'); const chooser = await chooserPromise; await chooser.accept([project]);
   await page.waitForFunction(() => document.body.innerText.includes('left_elbow_joint'), { timeout: 120000 });
   await new Promise(r => setTimeout(r, 30000)); // large STL meshes load asynchronously
-  await click('ANIMATION');
+  await page.click('button[aria-label="Toolbox"]'); await page.click('button[aria-label="Animation"]');
   await page.waitForSelector('[aria-label="Animation editor"]');
   assert.equal(await page.$$eval('.origin-animation-frames > span', x => x.length), 3, 'starter animation should be embedded');
   await click('1.00s');

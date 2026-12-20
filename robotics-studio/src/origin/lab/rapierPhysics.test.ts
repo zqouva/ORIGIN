@@ -143,3 +143,51 @@ test('rejects ball position limits and USD-specific joint definitions', async ()
   robot.joints.joint.usdPhysics = { limitAxes: { rotX: { low: -1, high: 1 } } };
   await assert.rejects(createRapierSimulation(robot), /USD-specific/);
 });
+
+test('animation targets actually drive a virtual hinge', async () => {
+  const { driveAnimationMotors } = await import('./animationMotors');
+  const robot = twoLinkRobot();
+  robot.joints.joint.limit = { lower: -0.5, upper: 0.5 };
+  const sim = await createRapierSimulation(robot);
+  try {
+    sim.bodies.get('base')!.setBodyType(RAPIER.RigidBodyType.Fixed, true);
+    sim.bodies.get('arm')!.setGravityScale(0, true);
+    const animation = { version: 1 as const, frames: [{ time: 0, pose: {joint: 0.35} }, {time: 1, pose: {joint: 0.35}}] };
+    for (let i = 0; i < 360; i++) { driveAnimationMotors(sim, robot, animation, i / 120); sim.world.step(); }
+    const q = sim.bodies.get('arm')!.rotation();
+    assert.ok(Math.abs(2 * Math.atan2(q.z, q.w) - 0.35) < 0.08, JSON.stringify(q));
+  } finally { sim.world.free(); }
+});
+
+test('keeps mass on collisionless links and omits inertialess fixed leaf frames', async () => {
+  const robot = twoLinkRobot(JointType.FIXED);
+  robot.links.base.collision.type = GeometryType.NONE;
+  robot.links.sensor = { ...structuredClone(DEFAULT_LINK), id:'sensor', name:'sensor', collision:{...structuredClone(DEFAULT_LINK.collision), type:GeometryType.NONE}, inertial:undefined };
+  robot.joints.sensorJoint = {...structuredClone(DEFAULT_JOINT), id:'sensorJoint', name:'sensorJoint', type:JointType.FIXED, parentLinkId:'base', childLinkId:'sensor'};
+  const sim = await createRapierSimulation(robot);
+  try {
+    sim.world.step();
+    assert.ok(Math.abs(sim.bodies.get('base')!.mass() - 1) < 1e-6);
+    assert.equal(sim.bodies.has('sensor'), false);
+    assert.ok(sim.warnings.some(w => w.includes('sensor')));
+    assert.ok(sim.warnings.some(w => w.includes('base')));
+  } finally { sim.world.free(); }
+});
+
+test('combat spawns independent robots in one world and reports real contact', async () => {
+  const { robotsTouching } = await import('./rapierPhysics');
+  const robot = twoLinkRobot(); robot.joints = {}; delete robot.links.arm;
+  robot.links.base.collision.type = GeometryType.SPHERE;
+  robot.links.base.collision.dimensions = { x: 0.15, y: 0.15, z: 0.15 };
+  const sim = await createRapierSimulation(robot, new Map(), true);
+  try {
+    assert.ok(sim.opponent);
+    const a = sim.bodies.get('base')!, b = sim.opponent!.bodies.get('base')!;
+    assert.notEqual(a.handle, b.handle);
+    sim.world.step(); assert.equal(robotsTouching(sim), false);
+    a.setTranslation({ x: -0.12, y: 0, z: 1 }, true);
+    b.setTranslation({ x: 0.12, y: 0, z: 1 }, true);
+    sim.world.step(); assert.equal(robotsTouching(sim), true);
+    assert.equal(sim.shapes.filter(s => s.side === 'opponent').length, 1);
+  } finally { sim.world.free(); }
+});

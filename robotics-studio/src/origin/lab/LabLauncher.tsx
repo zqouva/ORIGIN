@@ -1,13 +1,10 @@
-// @author: zqouva/makellik/sacredludt/anthropophagomania
-// @description: on-demand robotics research workspace
-// @purpose: load lab features only when requested
-// @timestamp: 2026-12-06
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense } from 'react';
 import type { RobotData } from '@/types';
+import { useWorkbenchStore } from '../workbench/workbenchStore';
 const RoboticsLab = lazy(() => import('./RoboticsLab'));
 export function LabLauncher({ robot }: { robot: RobotData }) {
-  const [open, setOpen] = useState(false);
-  return <><button className="origin-lab-launch" type="button" onClick={() => setOpen(true)}>ROBOTICS LAB</button>
-    {open && <Suspense fallback={<div className="origin-lab-loading" role="status">Loading lab…</div>}><RoboticsLab robot={robot} onClose={() => setOpen(false)} /></Suspense>}
-  </>;
+  const tool = useWorkbenchStore(s => s.tool), close = useWorkbenchStore(s => s.close);
+  if (tool !== 'simulation' && tool !== 'code' && tool !== 'boundary' && tool !== 'overview') return null;
+  const initialTab = tool === 'code' ? 'tools' : tool === 'boundary' ? 'boundary' : tool === 'overview' ? 'overview' : 'contact';
+  return <Suspense fallback={<div className="origin-lab-loading" role="status">Loading…</div>}><RoboticsLab key={tool} robot={robot} initialTab={initialTab} onClose={close} /></Suspense>;
 }

@@ -9,9 +9,17 @@ import { EventScreen } from './EventScreen';
 import CodeWorkspace from './CodeWorkspace';
 import { checkRobotInputs } from './designChecks';
 import { LabTabs, type LabTab } from './LabTabs';
+import { analyzeTopology } from '../sutura/robotBoundary';
+import { useAssetsStore } from '@/store/assetsStore';
+import { ANIMATION_PATH, readAnimation } from '../animation/animation';
+import { EMBEDDED_CODE_PATH, readEmbeddedCode } from './embeddedCode';
+import { useWorkbenchStore } from '../workbench/workbenchStore';
 
-export default function RoboticsLab({ robot, onClose }: { robot: RobotData; onClose: () => void }) {
-  const [tab, setTab] = useState<LabTab>('contact');
+export default function RoboticsLab({ robot, onClose, initialTab = 'contact' }: { robot: RobotData; onClose: () => void; initialTab?: LabTab }) {
+  const animationText = useAssetsStore(s => s.allFileContents[ANIMATION_PATH]);
+  const codeText = useAssetsStore(s => s.allFileContents[EMBEDDED_CODE_PATH]);
+  const [tab, setTab] = useState<LabTab>(initialTab);
+  const boundary = useMemo(() => { try { return tab === 'boundary' ? analyzeTopology(robot.links, robot.joints) : null; } catch { return null; } }, [tab, robot]);
   const checks = useMemo(() => tab === 'design' ? checkRobotInputs(robot) : [], [tab, robot]);
   useEffect(() => {
     const handle = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -38,8 +46,10 @@ export default function RoboticsLab({ robot, onClose }: { robot: RobotData; onCl
             <p>Beijing's 2026 youth Taolu and Sanda regulations reference the Chinese Wushu Association's 2024 rules. Categories, judging, athlete registration and protective equipment depend on the event. The simulator does not implement these rules. See the integration notes for sources.</p>
           </details>
         </>}
+        {tab === 'overview' && <><h3>{robot.name || 'Project'}</h3><div className="origin-overview-grid"><div><b>{Object.keys(robot.links).length}</b><span>Links</span></div><div><b>{Object.keys(robot.joints).length}</b><span>Joints</span></div><div><b>{readAnimation(animationText).frames.length}</b><span>Keyframes</span></div><div><b>{readEmbeddedCode(codeText)?.files.length ?? 0}</b><span>Code files</span></div></div><div className="origin-lab-actions"><button type="button" onClick={() => useWorkbenchStore.getState().open('animation')}>Animation</button><button type="button" onClick={() => useWorkbenchStore.getState().open('code')}>Code</button><button type="button" onClick={() => useWorkbenchStore.getState().open('simulation')}>Simulation</button></div></>}
+        {tab === 'boundary' && <><h3>SUTURA boundary</h3><p>{boundary ? `${boundary.links} links · ${boundary.classes} classes · ${boundary.rounds} rounds` : 'No supported model'}</p><small>Topology only · not a physics or safety check.</small></>}
         {tab === 'tools' && <>
-          <CodeWorkspace />
+          <CodeWorkspace robot={robot} />
         </>}
       </div>
     </section>

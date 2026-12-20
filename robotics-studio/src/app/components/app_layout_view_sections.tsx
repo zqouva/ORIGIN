@@ -1,8 +1,9 @@
 import React, { Suspense } from 'react';
-import { BoundaryPanel } from '@/origin/BoundaryPanel';
 import { LabLauncher } from '@/origin/lab/LabLauncher';
 import { AnimationPanel } from '@/origin/animation/AnimationPanel';
 import { useAnimationPreview } from '@/origin/animation/animationPreview';
+import { useWorkbenchStore } from '@/origin/workbench/workbenchStore';
+import { Activity, Braces, Clapperboard, Network, LayoutDashboard, Shield } from 'lucide-react';
 
 import { AppLayoutOverlays } from './AppLayoutOverlays';
 import { FileDropOverlay } from './FileDropOverlay';
@@ -54,7 +55,6 @@ export function AppLayoutViewContent(props: AppLayoutViewContentProps) {
         ) : null}
       </div>
 
-      <BoundaryPanel robot={props.viewer.sceneProjection.robotData} />
       <LabLauncher robot={props.viewer.sceneProjection.robotData} />
       <AnimationPanel robot={props.viewer.sceneProjection.robotData} motion={props.viewer.jointMotionState ?? {}} document={props.viewer.selectedFile} />
       <SnapshotDialogSection snapshot={props.snapshot} />
@@ -114,7 +114,15 @@ function AppLayoutHeaderSection({
       onPrefetchExport={header.onPrefetchExport}
       onExportProject={header.onExportProject}
       isExportingProject={header.isExportingProject}
-      toolboxItems={header.toolboxItems}
+      toolboxItems={[
+        { key: 'origin-overview', title: 'Overview', description: 'Workspace and robot at a glance', icon: <LayoutDashboard size={18} />, onClick: () => useWorkbenchStore.getState().open('overview') },
+        { key: 'origin-animation', title: 'Animation', description: 'Keyframes and procedural motion', icon: <Clapperboard size={18} />, onClick: () => useWorkbenchStore.getState().open('animation') },
+        { key: 'origin-simulation', title: 'Simulation', description: 'Run the 3D physics sandbox', icon: <Activity size={18} />, onClick: () => useWorkbenchStore.getState().open('simulation') },
+        { key: 'origin-code', title: 'Code', description: 'Edit and run multi-file projects', icon: <Braces size={18} />, onClick: () => useWorkbenchStore.getState().open('code') },
+        { key: 'origin-boundary', title: 'SUTURA', description: 'Inspect the model boundary', icon: <Network size={18} />, onClick: () => useWorkbenchStore.getState().open('boundary') },
+        { key: 'origin-vault', title: 'Project vault', description: 'Save or open an encrypted project', icon: <Shield size={18} />, onClick: () => useWorkbenchStore.getState().open('vault') },
+        ...header.toolboxItems,
+      ]}
       onOpenCodeViewer={header.handleOpenCodeViewer}
       onPrefetchCodeViewer={header.handlePrefetchCodeViewer}
       onOpenSettings={header.onOpenSettings}

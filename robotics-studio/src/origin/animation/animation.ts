@@ -1,10 +1,11 @@
 import { JointType, type RobotData } from '@/types';
 import type { ViewerJointMotionStateValue } from '@/shared/components/3d/robot/types';
+import { validProfile, type MotionProfile } from './procedural';
 
 export const ANIMATION_PATH = 'origin/animation.json';
 export type Pose = Record<string, number>;
 export type Frame = { time: number; pose: Pose };
-export type Animation = { version: 1; frames: Frame[] };
+export type Animation = { version: 1; frames: Frame[]; profile?: MotionProfile };
 const empty = (): Animation => ({ version: 1, frames: [] });
 export function readAnimation(text: string | undefined): Animation {
   if (!text || text.length > 1_000_000) return empty();
@@ -18,7 +19,7 @@ export function readAnimation(text: string | undefined): Animation {
       if (!frame || !Number.isFinite(frame.time) || frame.time < 0 || frame.time > 3600 || frame.time <= last || !frame.pose || typeof frame.pose !== 'object' || Array.isArray(frame.pose) || Object.keys(frame.pose).length > 1000 || Object.values(frame.pose).some(n => typeof n !== 'number' || !Number.isFinite(n))) return empty();
       last = frame.time;
     }
-    return a;
+    return { version: 1, frames: a.frames, ...(validProfile(a.profile) ? { profile: a.profile } : {}) };
   } catch { return empty(); }
 }
 export function capturePose(robot: RobotData, motion: Record<string, ViewerJointMotionStateValue>): Pose {

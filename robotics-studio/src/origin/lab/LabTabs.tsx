@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useOriginStyle } from '../appearance';
 import type { LiquidGlassInstance } from '../vendor/liquid-glass-gl/liquid-glass';
 
-export type LabTab = 'contact' | 'design' | 'rules' | 'tools';
-const tabs: LabTab[] = ['contact', 'design', 'rules', 'tools'];
+export type LabTab = 'contact' | 'design' | 'rules' | 'tools' | 'boundary' | 'overview';
+const tabs: LabTab[] = ['contact', 'design', 'rules', 'tools', 'boundary', 'overview'];
 
 export function LabTabs({ tab, onChange }: { tab: LabTab; onChange: (tab: LabTab) => void }) {
   const style = useOriginStyle();

@@ -6,10 +6,13 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GeometryType, type RobotData } from '@/types';
-import { createRapierSimulationWithAssets, type RapierSimulation } from './rapierPhysics';
+import { createRapierSimulationWithAssets, robotsTouching, type RapierSimulation } from './rapierPhysics';
 import { useAssetsStore } from '@/store/assetsStore';
+import { ANIMATION_PATH, readAnimation, type Animation } from '../animation/animation';
+import { driveAnimationMotors } from './animationMotors';
 
-function SimulationView({ simulation, running, onStats, onError }: { simulation: RapierSimulation; running: boolean; onStats: (text: string) => void; onError: (text: string) => void }) {
+function SimulationView({ simulation, robot, animation, followMotion, running, onStats, onError }: { simulation: RapierSimulation; robot: RobotData; animation: Animation; followMotion: boolean; running: boolean; onStats: (text: string) => void; onError: (text: string) => void }) {
+  const motionRef = useRef({ robot, animation, followMotion }); motionRef.current = { robot, animation, followMotion };
   const host = useRef<HTMLDivElement>(null);
   const runningRef = useRef(running); runningRef.current = running;
   const statsRef = useRef(onStats); statsRef.current = onStats;
@@ -36,11 +39,11 @@ function SimulationView({ simulation, running, onStats, onError }: { simulation:
       const d = item.shape.dimensions;
       const geometry = item.meshHull ? new THREE.BufferGeometry() : item.shape.type === GeometryType.BOX ? new THREE.BoxGeometry(d.x, d.y, d.z) : item.shape.type === GeometryType.SPHERE ? new THREE.SphereGeometry(d.x, 20, 12) : new THREE.CylinderGeometry(d.x, d.x, d.y, 16);
       if (item.meshHull) { geometry.setAttribute('position', new THREE.Float32BufferAttribute(item.meshHull.vertices, 3)); geometry.setIndex(item.meshHull.indices); geometry.computeVertexNormals(); }
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#6b86bb', roughness: 0.55 }));
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: item.side === 'opponent' ? '#da756a' : '#6b86bb', roughness: 0.55 }));
       mesh.position.set(item.offset.x, item.offset.y, item.offset.z); mesh.quaternion.set(item.rotation.x, item.rotation.y, item.rotation.z, item.rotation.w); group.add(mesh);
     }
     const draw = () => {
-      for (const body of simulation.bodies.values()) {
+      for (const body of [...simulation.bodies.values(), ...(simulation.opponent?.bodies.values() ?? [])]) {
         const group = groups.get(body.handle); if (!group) continue;
         const position = body.translation(), rotation = body.rotation();
         group.position.set(position.x, position.y, position.z); group.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
@@ -56,9 +59,9 @@ function SimulationView({ simulation, running, onStats, onError }: { simulation:
         if (previous !== undefined) {
           accumulator += Math.min((now - previous) / 1000, 0.05);
           let steps = 0;
-          while (accumulator >= 1 / 120 && steps < 6) { simulation.world.step(); simulation.time += 1 / 120; accumulator -= 1 / 120; steps++; }
+          while (accumulator >= 1 / 120 && steps < 6) { if (motionRef.current.followMotion) { driveAnimationMotors(simulation, motionRef.current.robot, motionRef.current.animation, simulation.time); if (simulation.opponent) driveAnimationMotors(simulation.opponent, motionRef.current.robot, motionRef.current.animation, simulation.time); } simulation.world.step(); simulation.time += 1 / 120; accumulator -= 1 / 120; steps++; }
           if (steps) draw();
-          if (now - lastStats > 250) { statsRef.current(`Time ${simulation.time.toFixed(2)} s`); lastStats = now; }
+          if (now - lastStats > 250) { statsRef.current(`Time ${simulation.time.toFixed(2)} s${simulation.opponent ? (robotsTouching(simulation) ? ' · contact' : ' · no contact') : ''}`); lastStats = now; }
         }
         previous = now;
       } else { previous = undefined; accumulator = 0; }
@@ -76,45 +79,83 @@ function SimulationView({ simulation, running, onStats, onError }: { simulation:
 
 export default function RobotSimulator({ robot }: { robot: RobotData }) {
   const [simulation, setSimulation] = useState<RapierSimulation | null>(null);
+  const [simulationRobot, setSimulationRobot] = useState<RobotData | null>(null);
   const [running, setRunning] = useState(false), [motorEnabled, setMotorEnabled] = useState(false), [loading, setLoading] = useState(false);
+  const [followMotion, setFollowMotion] = useState(false), [sampling, setSampling] = useState(false), [controllerStatus, setControllerStatus] = useState(''), [surface, setSurface] = useState<'ground' | 'slippery' | 'combat'>('ground');
+  const animationText = useAssetsStore(s => s.allFileContents[ANIMATION_PATH]);
+  const animation = readAnimation(animationText);
   const generation = useRef(0);
   useEffect(() => () => { generation.current++; }, []);
   const [joint, setJoint] = useState(''), [speed, setSpeed] = useState(0), [error, setError] = useState(''), [stats, setStats] = useState('');
-  const prepare = async () => {
+  const prepare = async (start = false) => {
     const request = ++generation.current;
     setRunning(false); setMotorEnabled(false); setError(''); setStats(''); setLoading(true);
     try {
       const { assets, selectedFile } = useAssetsStore.getState();
-      const sim = await createRapierSimulationWithAssets(robot, assets, selectedFile?.name ?? null);
+      const snapshot = structuredClone(robot);
+      const sim = await createRapierSimulationWithAssets(snapshot, assets, selectedFile?.name ?? null, surface === 'combat');
       if (request !== generation.current) { sim.world.free(); return; }
-      setSimulation(sim); setJoint(sim.joints.keys().next().value ?? '');
+      sim.floor.setFriction(surface === 'slippery' ? 0.03 : 0.5);
+      setSimulationRobot(snapshot); setSimulation(sim); setJoint(sim.joints.keys().next().value ?? ''); setRunning(start);
     } catch (reason) {
       if (request !== generation.current) return;
-      setSimulation(null); setError(reason instanceof Error ? reason.message : 'Cannot prepare model.');
+      setSimulation(null); setSimulationRobot(null); setError(reason instanceof Error ? reason.message : 'Cannot prepare model.');
     } finally { if (request === generation.current) setLoading(false); }
   };
   useEffect(() => () => { simulation?.world.free(); }, [simulation]);
   useEffect(() => {
     if (!simulation) return;
     for (const [id, constraint] of simulation.joints) {
-      constraint.configureMotorVelocity(motorEnabled && id === joint ? speed : 0, motorEnabled && id === joint ? 1 : 0);
+      if (!followMotion && !sampling) constraint.configureMotorVelocity(motorEnabled && id === joint ? speed : 0, motorEnabled && id === joint ? 1 : 0);
       constraint.body1().wakeUp(); constraint.body2().wakeUp();
     }
-  }, [simulation, motorEnabled, joint, speed]);
+  }, [simulation, motorEnabled, joint, speed, followMotion, sampling]);
+  useEffect(() => { if (simulation) simulation.floor.setFriction(surface === 'slippery' ? 0.03 : 0.5); }, [simulation, surface]);
+  useEffect(() => {
+    if (!simulation || !simulationRobot || !sampling || !running) return;
+    const root = simulation.bodies.get(simulationRobot.rootLinkId);
+    const joints = [...simulation.joints.values()].slice(0, 12);
+    if (!root || !joints.length) { setControllerStatus('No supported joints.'); setSampling(false); return; }
+    let active = true, pending = false, seed = 1;
+    let worker: Worker;
+    try { worker = new Worker(new URL('./controllers/sampling.worker.ts', import.meta.url), { type: 'module' }); }
+    catch { setControllerStatus('Controller worker unavailable.'); setSampling(false); return; }
+    setControllerStatus('Starting controller…');
+    worker.onmessage = event => {
+      if (!active) return;
+      pending = false;
+      if (event.data.error) { setControllerStatus(event.data.error); setSampling(false); return; }
+      const result = event.data.result as { velocities: number[]; cost: number };
+      if (!result || result.velocities.length !== joints.length || !result.velocities.every(Number.isFinite)) { setControllerStatus('Invalid controller result.'); setSampling(false); return; }
+      joints.forEach((constraint, index) => { constraint.configureMotorVelocity(result.velocities[index], 1); constraint.body1().wakeUp(); constraint.body2().wakeUp(); });
+      setControllerStatus(`Rollout cost ${result.cost.toFixed(2)} · ${joints.length} joints`);
+    };
+    worker.onerror = () => { if (active) { setControllerStatus('Controller worker failed.'); setSampling(false); } };
+    const tick = () => {
+      if (pending) return;
+      pending = true;
+      try { worker.postMessage({ snapshot: simulation.world.takeSnapshot(), rootHandle: root.handle, jointHandles: joints.map(joint => joint.handle), targetSpeed: 0.2, seed: seed++ }); }
+      catch { pending = false; setControllerStatus('Could not snapshot simulation.'); setSampling(false); }
+    };
+    tick(); const timer = window.setInterval(tick, 700);
+    return () => { active = false; window.clearInterval(timer); worker.terminate(); };
+  }, [simulation, simulationRobot, sampling, running]);
+
   return <>
-    <h3>3D robot contact simulator</h3>
-    <p className="origin-lab-lede">Test the current model in a virtual 3D environment.</p>
-    <p className="origin-code-notice"><b>Experimental.</b> Not a safety check or a real-world simulation. No hardware control.</p>
-    <details className="origin-runtime-details"><summary>Simulation limits</summary>
-      <p>Uses a snapshot of the model, starting 1 m above the floor. Rebuild after edits. Supports box, sphere, cylinder and approximate convex mesh collisions, with fixed, revolute, continuous, prismatic or ball joints. Ball-joint position limits, USD-specific joint frames, other joint types and closed loops are rejected.</p>
-      <p>Inertia and mesh hulls are approximated. Authored inertia, damping, joint friction, effort and velocity limits are not modeled; numerical limits and virtual motors are not safety guarantees.</p>
-    </details>
-    <div className="origin-lab-actions"><button type="button" disabled={loading} onClick={() => void prepare()}>{loading ? 'Preparing…' : simulation ? 'Rebuild / reset model' : 'Prepare current robot'}</button>{simulation && <button type="button" onClick={() => setRunning(!running)}>{running ? 'Pause' : 'Run simulation'}</button>}</div>
+    <div className="origin-sim-toolbar"><h3>Simulation</h3><span>Experimental · virtual only</span></div>
+    <div className="origin-sim-controls"><label>Scenario <select aria-label="Simulation scenario" value={surface} disabled={loading} onChange={e => { setRunning(false); setSimulation(null); setSimulationRobot(null); setError(''); setStats(''); setSurface(e.target.value as 'ground' | 'slippery' | 'combat'); }}><option value="ground">Ground</option><option value="slippery">Low friction</option><option value="combat">Combat · mirror robot</option></select></label>
+      {!simulation ? <button type="button" disabled={loading} onClick={() => void prepare(true)}>{loading ? 'Preparing…' : 'Start simulation'}</button> : <><button type="button" onClick={() => setRunning(!running)}>{running ? 'Pause' : 'Run simulation'}</button><button type="button" disabled={loading} onClick={() => void prepare(false)}>Reset</button></>}
+      <label><input type="checkbox" disabled={animation.frames.length < 2} checked={followMotion} onChange={e => { setFollowMotion(e.target.checked); if (e.target.checked) { setMotorEnabled(false); setSampling(false); } }} /> Follow animation</label>
+      <label><input type="checkbox" disabled={!simulation || !simulation.joints.size} checked={sampling} onChange={e => { setSampling(e.target.checked); if (e.target.checked) { setFollowMotion(false); setMotorEnabled(false); } else setControllerStatus(''); }} /> Sampling controller</label></div>
+    {(sampling || controllerStatus) && <small className="origin-controller-status" aria-live="polite">{controllerStatus || 'Paused'}</small>}
+    {surface === 'combat' && <p className="origin-combat-hint">Blue: your robot · Red: mirrored opponent. Drive a joint or enable animation for both; contact is shown below.</p>}
+    <details className="origin-runtime-details"><summary>Physics limits</summary><p>Approximate collisions and inertia. Authored inertia, joint damping and motor effort limits are not simulated. The sampling controller tests short velocity rollouts, not DIAL-MPC or whole-body control. Not a safety check.</p></details>
     {error && <p role="alert">{error}</p>}
     {simulation && <>
-      <SimulationView simulation={simulation} running={running} onStats={setStats} onError={setError} />
+      <SimulationView simulation={simulation} robot={simulationRobot ?? robot} animation={animation} followMotion={followMotion} running={running} onStats={setStats} onError={setError} />
       <p aria-live="off">{stats || 'Paused · drag the view to orbit.'}</p>
-      {simulation.joints.size > 0 && <><label>Virtual joint <select value={joint} onChange={e => setJoint(e.target.value)}>{[...simulation.joints.keys()].map((id) => <option key={id} value={id}>{robot.joints[id]?.name || id}</option>)}</select></label>
+      <details className="origin-runtime-details"><summary>Model approximations · {simulation.warnings.length}</summary><ul>{simulation.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>
+      {simulation.joints.size > 0 && !followMotion && !sampling && <><label>Virtual joint <select value={joint} onChange={e => setJoint(e.target.value)}>{[...simulation.joints.keys()].map((id) => <option key={id} value={id}>{robot.joints[id]?.name || id}</option>)}</select></label>
         <label>Virtual motor velocity: {speed.toFixed(2)} {robot.joints[joint]?.type === 'prismatic' ? 'm/s' : 'rad/s'}<input type="range" min="-0.5" max="0.5" step="0.05" value={speed} onChange={e => setSpeed(Number(e.target.value))} /></label>
         <label><input type="checkbox" checked={motorEnabled} onChange={e => setMotorEnabled(e.target.checked)} /> Enable virtual motor (no force model)</label></>}
     </>}

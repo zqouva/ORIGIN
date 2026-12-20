@@ -26,12 +26,12 @@ try {
   await choose('liquid');
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction(() => document.documentElement.dataset.originStyle === 'liquid', { timeout: 30000 });
-  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'ROBOTICS LAB'), { timeout: 120000 });
-  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'ROBOTICS LAB').click());
+  await page.waitForSelector('button[aria-label="Toolbox"]', { timeout: 120000 });
+  await page.click('button[aria-label="Toolbox"]'); await page.click('button[aria-label="Simulation"]');
   await page.waitForSelector('.origin-lab-tabs--liquid canvas', { timeout: 30000 });
   await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('.origin-lab-tabs--liquid canvas')).opacity) > 0, { timeout: 30000 });
   await page.evaluate(() => [...document.querySelectorAll('.origin-lab-tabs button')].find((b) => b.textContent === 'tools').click());
-  await page.waitForSelector('textarea[aria-label="Source code"]');
+  await page.waitForSelector('.origin-code-layout');
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   try { await page.waitForFunction(() => !document.querySelector('.origin-lab-tabs--liquid canvas'), { timeout: 10000 }); } catch (e) { console.error('Reduced motion diagnostics', await page.evaluate(() => ({ reduce: matchMedia('(prefers-reduced-motion: reduce)').matches, combined: matchMedia('(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (forced-colors: active)').matches, canvases: document.querySelectorAll('.origin-lab-tabs--liquid canvas').length }))); throw e; }
   assert.equal(await page.$eval('.origin-lab-tabs button[aria-pressed="true"]', (b) => b.textContent), 'tools');

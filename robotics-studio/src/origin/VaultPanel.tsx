@@ -6,6 +6,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { GlassSurface } from './GlassSurface';
 import { openArchive, sealArchive } from './vault';
+import { useWorkbenchStore } from './workbench/workbenchStore';
 
 type VaultPanelProps = {
   exportProject: () => Promise<Blob>;
@@ -18,7 +19,8 @@ function download(name: string, bytes: Uint8Array) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export function VaultPanel({exportProject, importProject, hasUnsavedChanges}: VaultPanelProps) {
-  const [open, setOpen] = useState(false), [password, setPassword] = useState('');
+  const open = useWorkbenchStore(s => s.tool === 'vault'), close = useWorkbenchStore(s => s.close);
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const unsavedRef = useRef(hasUnsavedChanges); unsavedRef.current = hasUnsavedChanges;
   const check = () => {
@@ -56,16 +58,14 @@ export function VaultPanel({exportProject, importProject, hasUnsavedChanges}: Va
   return <aside className="origin-vault" aria-label="Local project vault">
     {open && <div className="origin-vault-pop" data-glass-host="">
       <GlassSurface blur={12} tint={0.75} />
-      <p className="origin-boundary-kicker">PRIVATE FILE / LOCAL ONLY</p><strong>Project vault</strong>
-      <p>Save the current workspace as an encrypted file, or open a vault file directly in the studio.</p>
+      <div className="origin-vault-head"><strong>Project vault</strong><button type="button" aria-label="Close project vault" onClick={close}>×</button></div>
       <label>Passphrase <input type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="12+ characters" /></label>
       <div className="origin-vault-actions">
         <button type="button" className="origin-vault-action" disabled={busy} onClick={() => void save()}>Save encrypted</button>
         <label className="origin-vault-action">Open vault<input type="file" className="origin-vault-file" accept=".originvault" disabled={busy} onChange={e => void restore(e)} /></label>
       </div>
-      <p>Local download only. Anyone with the file and passphrase can open it; lost passphrases cannot be recovered. No cloud backup.</p>
+      <small>Local file · keep your passphrase safe.</small>
       <p role="status" aria-live="polite">{message}</p>
     </div>}
-    <button className="origin-boundary-button" type="button" aria-expanded={open} onClick={() => setOpen(!open)}><span aria-hidden="true">◇</span> PROJECT VAULT</button>
   </aside>;
 }
