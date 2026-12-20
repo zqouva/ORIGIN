@@ -1,6 +1,7 @@
 import React, { Suspense } from 'react';
 import { LabLauncher } from '@/origin/lab/LabLauncher';
 import { AnimationPanel } from '@/origin/animation/AnimationPanel';
+import { RiggingPanel } from '@/origin/rigging/RiggingPanel';
 import { useAnimationPreview } from '@/origin/animation/animationPreview';
 import { useWorkbenchStore } from '@/origin/workbench/workbenchStore';
 import { Activity, Braces, Clapperboard, Network, LayoutDashboard, Shield } from 'lucide-react';
@@ -56,6 +57,7 @@ export function AppLayoutViewContent(props: AppLayoutViewContentProps) {
       </div>
 
       <LabLauncher robot={props.viewer.sceneProjection.robotData} />
+      <RiggingPanel />
       <AnimationPanel robot={props.viewer.sceneProjection.robotData} motion={props.viewer.jointMotionState ?? {}} document={props.viewer.selectedFile} />
       <SnapshotDialogSection snapshot={props.snapshot} />
       <AssemblyPreparationOverlaySection assemblyPreparation={props.assemblyPreparation} />
@@ -116,6 +118,7 @@ function AppLayoutHeaderSection({
       isExportingProject={header.isExportingProject}
       toolboxItems={[
         { key: 'origin-overview', title: 'Overview', description: 'Workspace and robot at a glance', icon: <LayoutDashboard size={18} />, onClick: () => useWorkbenchStore.getState().open('overview') },
+        { key: 'origin-rigging', title: 'Mesh pairing', description: 'Attach GLB parts to robot links', icon: <Network size={18} />, onClick: () => useWorkbenchStore.getState().open('rigging') },
         { key: 'origin-animation', title: 'Animation', description: 'Keyframes and procedural motion', icon: <Clapperboard size={18} />, onClick: () => useWorkbenchStore.getState().open('animation') },
         { key: 'origin-simulation', title: 'Simulation', description: 'Run the 3D physics sandbox', icon: <Activity size={18} />, onClick: () => useWorkbenchStore.getState().open('simulation') },
         { key: 'origin-code', title: 'Code', description: 'Edit and run multi-file projects', icon: <Braces size={18} />, onClick: () => useWorkbenchStore.getState().open('code') },

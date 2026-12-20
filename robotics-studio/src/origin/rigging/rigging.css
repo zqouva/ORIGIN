@@ -1,0 +1,8 @@
+.origin-rig-wrap{position:fixed;right:16px;bottom:72px;z-index:80;color:var(--text-primary,#e9ecf2)}
+.origin-rig-panel{width:min(450px,calc(100vw - 32px));max-height:min(72vh,650px);overflow:auto;padding:16px;background:#17191f;border:1px solid #39404c;border-radius:8px;box-shadow:0 10px 30px #0007;font-size:13px}
+.origin-rig-panel header{display:flex;justify-content:space-between;align-items:center;font-size:15px;border-bottom:1px solid #30343e;padding-bottom:10px}
+.origin-rig-panel p{color:#b7bfcb;margin:9px 0;line-height:1.45}
+.origin-rig-panel label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0}
+.origin-rig-panel select{max-width:290px;background:#242a33;color:#f4f5f7;border:1px solid #4a5260;border-radius:5px;padding:6px}
+.origin-rig-panel button{border:1px solid #4a5260;background:#242a33;color:#f4f5f7;border-radius:5px;padding:5px 9px}
+.origin-rig-panel button:disabled{opacity:.45}
