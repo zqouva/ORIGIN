@@ -10,6 +10,7 @@ import { createRapierSimulationWithAssets, robotsTouching, type RapierSimulation
 import { useAssetsStore } from '@/store/assetsStore';
 import { ANIMATION_PATH, readAnimation, type Animation } from '../animation/animation';
 import { driveAnimationMotors } from './animationMotors';
+import MujocoSimulator from './mujoco/MujocoSimulator';
 
 function SimulationView({ simulation, robot, animation, followMotion, running, onStats, onError }: { simulation: RapierSimulation; robot: RobotData; animation: Animation; followMotion: boolean; running: boolean; onStats: (text: string) => void; onError: (text: string) => void }) {
   const motionRef = useRef({ robot, animation, followMotion }); motionRef.current = { robot, animation, followMotion };
@@ -77,7 +78,7 @@ function SimulationView({ simulation, robot, animation, followMotion, running, o
   return <div className="origin-robot-sim-view" ref={host} aria-label="3D virtual robot collision preview" />;
 }
 
-export default function RobotSimulator({ robot }: { robot: RobotData }) {
+function RapierSimulator({ robot }: { robot: RobotData }) {
   const [simulation, setSimulation] = useState<RapierSimulation | null>(null);
   const [simulationRobot, setSimulationRobot] = useState<RobotData | null>(null);
   const [running, setRunning] = useState(false), [motorEnabled, setMotorEnabled] = useState(false), [loading, setLoading] = useState(false);
@@ -173,4 +174,9 @@ export default function RobotSimulator({ robot }: { robot: RobotData }) {
         <label><input type="checkbox" checked={motorEnabled} onChange={e => setMotorEnabled(e.target.checked)} /> Enable virtual motor (no force model)</label></>}
     </>}
   </>;
+}
+
+export default function RobotSimulator({robot}:{robot:RobotData}) {
+  const [engine,setEngine]=useState<'rapier'|'mujoco'>('rapier');
+  return <><label>Physics <select aria-label="Physics engine" value={engine} onChange={e=>setEngine(e.target.value as 'rapier'|'mujoco')}><option value="rapier">Rapier · experimental</option><option value="mujoco">MuJoCo · experimental</option></select></label>{engine==='mujoco'?<MujocoSimulator robot={robot}/>:<RapierSimulator robot={robot}/>}</>;
 }

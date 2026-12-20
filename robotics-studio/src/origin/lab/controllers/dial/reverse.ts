@@ -44,10 +44,10 @@ export function diffusionScales(nodes: number, horizonFactor: number, trajectory
   return Array.from({length: nodes}, (_, i) => sigma * horizonFactor ** (nodes - 1 - i) * trajectoryFactor ** iteration);
 }
 
-export function shiftNodes(nodes: Trajectory, horizon: number): Trajectory {
-  if (horizon < 2) throw new Error('Horizon must be at least 2.');
+export function shiftNodes(nodes: Trajectory, horizon: number, steps = 1): Trajectory {
+  if (horizon < 2 || !Number.isInteger(steps) || steps < 1 || steps > horizon + 1) throw new Error('Invalid horizon shift.');
   const actions = interpolateNodes(nodes, horizon);
-  const shifted = [...actions.slice(1), actions[0].map(() => 0)];
+  const shifted = [...actions.slice(steps), ...Array.from({length: steps}, () => actions[0].map(() => 0))];
   const points = shifted.map((_, i) => i / horizon), nodesAt = nodes.map((_, i) => i / (nodes.length - 1));
   const columns = nodes[0].map((_, j) => quadraticSpline(points, shifted.map(row => row[j]), nodesAt));
   return nodesAt.map((_, i) => columns.map(col => col[i]));
