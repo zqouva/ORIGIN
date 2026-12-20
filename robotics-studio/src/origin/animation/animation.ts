@@ -46,3 +46,12 @@ export function interpolate(frames: Frame[], time: number, baseline: Pose = {}):
   const t = (time - frames[index - 1].time) / (frames[index].time - frames[index - 1].time);
   return Object.fromEntries([...ids].map(id => [id, a[id] + (b[id] - a[id]) * t]));
 }
+
+/** Move one key without silently overwriting another key or mutating the saved poses. */
+export function retimeFrame(frames: Frame[], from: number, to: number): Frame[] {
+  if (!Number.isFinite(to) || to < 0 || to > 3600) throw new Error('Enter a time from 0 to 3600 seconds.');
+  const frame = frames.find(f => f.time === from);
+  if (!frame) throw new Error('Select a keyframe first.');
+  if (to !== from && frames.some(f => f.time === to)) throw new Error('A keyframe already exists at that time.');
+  return frames.map(f => f === frame ? { ...f, time: to } : f).sort((a, b) => a.time - b.time);
+}

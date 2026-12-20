@@ -191,3 +191,33 @@ test('combat spawns independent robots in one world and reports real contact', a
     assert.equal(sim.shapes.filter(s => s.side === 'opponent').length, 1);
   } finally { sim.world.free(); }
 });
+
+test('free fall approximately follows gravity before floor contact', async () => {
+  const robot = twoLinkRobot(); robot.joints = {}; delete robot.links.arm;
+  robot.links.base.collision.type = GeometryType.SPHERE;
+  robot.links.base.collision.dimensions = { x: 0.1, y: 0.1, z: 0.1 };
+  const sim = await createRapierSimulation(robot);
+  try {
+    const body = sim.bodies.get('base')!;
+    for (let i = 0; i < 30; i++) sim.world.step();
+    const elapsed = 30 / 120;
+    assert.ok(Math.abs(body.translation().z - (1 - 0.5 * 9.81 * elapsed ** 2)) < 0.02);
+    assert.ok(Math.abs(body.linvel().z + 9.81 * elapsed) < 0.05);
+  } finally { sim.world.free(); }
+});
+
+test('a falling box settles on the floor and friction reduces sliding speed', async () => {
+  const robot = twoLinkRobot(); robot.joints = {}; delete robot.links.arm;
+  robot.links.base.collision.type = GeometryType.BOX;
+  robot.links.base.collision.dimensions = { x: 0.4, y: 0.4, z: 0.4 };
+  const sim = await createRapierSimulation(robot);
+  try {
+    const body = sim.bodies.get('base')!;
+    for (let i = 0; i < 480; i++) sim.world.step();
+    assert.ok(Math.abs(body.translation().z - 0.2) < 0.03, `rest height: ${body.translation().z}`);
+    body.setLinvel({ x: 1, y: 0, z: 0 }, true);
+    for (let i = 0; i < 240; i++) sim.world.step();
+    assert.ok(Math.abs(body.linvel().x) < 0.2, `sliding speed: ${body.linvel().x}`);
+    assert.ok(Math.abs(body.translation().z - 0.2) < 0.04);
+  } finally { sim.world.free(); }
+});

@@ -82,6 +82,7 @@ export default function RobotSimulator({ robot }: { robot: RobotData }) {
   const [simulationRobot, setSimulationRobot] = useState<RobotData | null>(null);
   const [running, setRunning] = useState(false), [motorEnabled, setMotorEnabled] = useState(false), [loading, setLoading] = useState(false);
   const [followMotion, setFollowMotion] = useState(false), [sampling, setSampling] = useState(false), [controllerStatus, setControllerStatus] = useState(''), [surface, setSurface] = useState<'ground' | 'slippery' | 'combat'>('ground');
+  const [samplingKind, setSamplingKind] = useState<'basic' | 'dial'>('basic');
   const animationText = useAssetsStore(s => s.allFileContents[ANIMATION_PATH]);
   const animation = readAnimation(animationText);
   const generation = useRef(0);
@@ -114,42 +115,54 @@ export default function RobotSimulator({ robot }: { robot: RobotData }) {
   useEffect(() => {
     if (!simulation || !simulationRobot || !sampling || !running) return;
     const root = simulation.bodies.get(simulationRobot.rootLinkId);
-    const joints = [...simulation.joints.values()].slice(0, 12);
+    const entries = [...simulation.joints.entries()].filter(([, constraint]) => !constraint.limitsEnabled() || constraint.limitsMax() > constraint.limitsMin()).slice(0, 12);
+    const joints = entries.map(([, constraint]) => constraint);
+    const bounds = entries.map(([id, constraint]) => {
+      const lower = constraint.limitsEnabled() ? constraint.limitsMin() : -1;
+      const upper = constraint.limitsEnabled() ? constraint.limitsMax() : 1;
+      const neutral = simulationRobot.joints[id]?.type === 'prismatic' ? simulationRobot.joints[id].angle ?? 0 : 0;
+      return {handle:constraint.handle,lower,upper,neutral:Math.max(lower,Math.min(upper,neutral))};
+    });
     if (!root || !joints.length) { setControllerStatus('No supported joints.'); setSampling(false); return; }
     let active = true, pending = false, seed = 1;
     let worker: Worker;
-    try { worker = new Worker(new URL('./controllers/sampling.worker.ts', import.meta.url), { type: 'module' }); }
+    try { worker = samplingKind === 'dial'
+      ? new Worker(new URL('./controllers/dial/dial.worker.ts', import.meta.url), { type: 'module' })
+      : new Worker(new URL('./controllers/sampling.worker.ts', import.meta.url), { type: 'module' }); }
     catch { setControllerStatus('Controller worker unavailable.'); setSampling(false); return; }
+    joints.forEach(constraint => constraint.configureMotorVelocity(0,0));
     setControllerStatus('Starting controller…');
     worker.onmessage = event => {
       if (!active) return;
       pending = false;
       if (event.data.error) { setControllerStatus(event.data.error); setSampling(false); return; }
-      const result = event.data.result as { velocities: number[]; cost: number };
-      if (!result || result.velocities.length !== joints.length || !result.velocities.every(Number.isFinite)) { setControllerStatus('Invalid controller result.'); setSampling(false); return; }
-      joints.forEach((constraint, index) => { constraint.configureMotorVelocity(result.velocities[index], 1); constraint.body1().wakeUp(); constraint.body2().wakeUp(); });
+      const result = event.data.result as { velocities?: number[]; positions?: number[]; cost: number };
+      const commands = samplingKind === 'dial' ? result?.positions : result?.velocities;
+      if (!commands || commands.length !== joints.length || !commands.every(Number.isFinite) || !Number.isFinite(result.cost)) { setControllerStatus('Invalid controller result.'); setSampling(false); return; }
+      joints.forEach((constraint, index) => { if (samplingKind === 'dial') constraint.configureMotorPosition(commands[index], 8, 2); else constraint.configureMotorVelocity(commands[index], 1); constraint.body1().wakeUp(); constraint.body2().wakeUp(); });
       setControllerStatus(`Rollout cost ${result.cost.toFixed(2)} · ${joints.length} joints`);
     };
     worker.onerror = () => { if (active) { setControllerStatus('Controller worker failed.'); setSampling(false); } };
     const tick = () => {
       if (pending) return;
       pending = true;
-      try { worker.postMessage({ snapshot: simulation.world.takeSnapshot(), rootHandle: root.handle, jointHandles: joints.map(joint => joint.handle), targetSpeed: 0.2, seed: seed++ }); }
+      try { worker.postMessage({ snapshot: simulation.world.takeSnapshot(), rootHandle: root.handle, jointHandles: joints.map(joint => joint.handle), joints: bounds, targetSpeed: 0.2, seed: seed++ }); }
       catch { pending = false; setControllerStatus('Could not snapshot simulation.'); setSampling(false); }
     };
     tick(); const timer = window.setInterval(tick, 700);
     return () => { active = false; window.clearInterval(timer); worker.terminate(); };
-  }, [simulation, simulationRobot, sampling, running]);
+  }, [simulation, simulationRobot, sampling, running, samplingKind]);
 
   return <>
     <div className="origin-sim-toolbar"><h3>Simulation</h3><span>Experimental · virtual only</span></div>
     <div className="origin-sim-controls"><label>Scenario <select aria-label="Simulation scenario" value={surface} disabled={loading} onChange={e => { setRunning(false); setSimulation(null); setSimulationRobot(null); setError(''); setStats(''); setSurface(e.target.value as 'ground' | 'slippery' | 'combat'); }}><option value="ground">Ground</option><option value="slippery">Low friction</option><option value="combat">Combat · mirror robot</option></select></label>
       {!simulation ? <button type="button" disabled={loading} onClick={() => void prepare(true)}>{loading ? 'Preparing…' : 'Start simulation'}</button> : <><button type="button" onClick={() => setRunning(!running)}>{running ? 'Pause' : 'Run simulation'}</button><button type="button" disabled={loading} onClick={() => void prepare(false)}>Reset</button></>}
       <label><input type="checkbox" disabled={animation.frames.length < 2} checked={followMotion} onChange={e => { setFollowMotion(e.target.checked); if (e.target.checked) { setMotorEnabled(false); setSampling(false); } }} /> Follow animation</label>
-      <label><input type="checkbox" disabled={!simulation || !simulation.joints.size} checked={sampling} onChange={e => { setSampling(e.target.checked); if (e.target.checked) { setFollowMotion(false); setMotorEnabled(false); } else setControllerStatus(''); }} /> Sampling controller</label></div>
+      <label><input type="checkbox" disabled={!simulation || !simulation.joints.size} checked={sampling} onChange={e => { setSampling(e.target.checked); if (e.target.checked) { setFollowMotion(false); setMotorEnabled(false); } else setControllerStatus(''); }} /> Sampling controller</label>
+      <label>Method <select aria-label="Controller method" value={samplingKind} onChange={e => setSamplingKind(e.target.value as 'basic' | 'dial')}><option value="basic">Basic rollout</option><option value="dial">DIAL reverse · experimental</option></select></label></div>
     {(sampling || controllerStatus) && <small className="origin-controller-status" aria-live="polite">{controllerStatus || 'Paused'}</small>}
     {surface === 'combat' && <p className="origin-combat-hint">Blue: your robot · Red: mirrored opponent. Drive a joint or enable animation for both; contact is shown below.</p>}
-    <details className="origin-runtime-details"><summary>Physics limits</summary><p>Approximate collisions and inertia. Authored inertia, joint damping and motor effort limits are not simulated. The sampling controller tests short velocity rollouts, not DIAL-MPC or whole-body control. Not a safety check.</p></details>
+    <details className="origin-runtime-details"><summary>Physics limits</summary><p>Approximate collisions and inertia. Authored inertia, joint damping and motor effort limits are not simulated. DIAL reverse uses reduced Rapier position-motor rollouts rather than the upstream Brax torque model. Whole-body control is not implemented. Not a safety check.</p></details>
     {error && <p role="alert">{error}</p>}
     {simulation && <>
       <SimulationView simulation={simulation} robot={simulationRobot ?? robot} animation={animation} followMotion={followMotion} running={running} onStats={setStats} onError={setError} />

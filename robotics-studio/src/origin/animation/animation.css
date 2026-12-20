@@ -19,3 +19,20 @@
 .origin-motion-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 8px; }
 .origin-motion-grid label { display: grid; gap: 3px; }
 .origin-animation-frames { max-height: 90px; overflow: auto; }
+
+/* Transport and time-scaled keys, kept separate from the motion generator. */
+.origin-animation-panel { width: min(560px, calc(100vw - 32px)); background: #17191f; border-color: #343844; padding: 16px; }
+.origin-animation-panel header { padding-bottom: 12px; border-bottom: 1px solid #30343e; }
+.origin-motion-rig { padding: 10px 0; }
+.origin-motion-rig > summary { color: #d8dbe3; font-weight: 600; }
+.origin-animation-row { gap: 8px; }
+.origin-animation-panel button:hover:not(:disabled) { background: #343b49; }
+.origin-animation-panel button:focus-visible, .origin-animation-panel input:focus-visible, .origin-animation-panel select:focus-visible { outline: 2px solid #a59bff; outline-offset: 2px; }
+.origin-timeline { background: #101217; border: 1px solid #323641; border-radius: 6px; padding: 9px 14px 12px; }
+.origin-timeline-ruler { display: flex; justify-content: space-between; color: #9ca4b3; font-variant-numeric: tabular-nums; font-size: 11px; }
+.origin-timeline input[type=range] { margin: 8px 0; accent-color: #aa9eff; }
+.origin-animation-frames { position: relative; display: block; height: 34px; max-height: none; margin: 0 28px; overflow: visible; border-top: 1px solid #484d5b; }
+.origin-animation-frames span { position: absolute; top: 4px; transform: translateX(-50%); }
+.origin-animation-frames button { padding: 3px 5px; border-radius: 4px; color: #c8cbd5; font-size: 10px; white-space: nowrap; }
+.origin-animation-frames button.selected { border-color: #b0a5ff; background: #51497a; color: white; }
+.origin-selected-key { justify-content: space-between; color: #aab1be; font-size: 12px; }

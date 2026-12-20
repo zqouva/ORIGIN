@@ -18,3 +18,14 @@ test('capture includes only single axis joints and uses the current motion', () 
   const robot = { joints: { elbow: {...DEFAULT_JOINT, type:JointType.REVOLUTE}, locked: {...DEFAULT_JOINT, type:JointType.FIXED} } } as unknown as RobotData;
   assert.deepEqual(capturePose(robot, {elbow:{angle: 0.6}}), {elbow: 0.6});
 });
+
+test('retiming preserves poses, orders keys and never overwrites another key', async () => {
+  const { retimeFrame } = await import('./animation');
+  const frames = [{time: 0, pose: {elbow: 0}}, {time: 2, pose: {elbow: 1}}];
+  const result = retimeFrame(frames, 2, 1);
+  assert.deepEqual(result, [{time: 0, pose: {elbow: 0}}, {time: 1, pose: {elbow: 1}}]);
+  assert.equal(frames[1].time, 2);
+  assert.throws(() => retimeFrame(frames, 2, 0), /already exists/);
+  assert.throws(() => retimeFrame(frames, 2, NaN), /Enter a time/);
+  assert.throws(() => retimeFrame(frames, 3, 1), /Select a keyframe/);
+});
