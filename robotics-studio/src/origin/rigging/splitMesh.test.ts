@@ -27,3 +27,17 @@ test('splits closed indexed box preserving bounds, material groups, and ownershi
   assert.notEqual(left.geometry,mesh.geometry); assert.equal(mesh.parent,scene);
   assert.throws(()=>splitMeshByPlane(new THREE.Group(),mesh,'x',0),/not in the scene/);
 });
+
+test('rejects oversized cuts before allocating output arrays', () => {
+  const scene = new THREE.Group();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(2), 2));
+  // An index-like attribute is enough to test the allocation guard without a huge fixture.
+  const index = new THREE.BufferAttribute(new Uint32Array(3), 1);
+  Object.defineProperty(index, 'count', { value: 5_000_001 });
+  geometry.setIndex(index);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+  scene.add(mesh);
+  assert.throws(() => splitMeshByPlane(scene, mesh, 'x', 0), /too complex/);
+});

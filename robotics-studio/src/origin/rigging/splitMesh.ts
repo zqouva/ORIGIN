@@ -20,6 +20,9 @@ export function splitMeshByPlane(scene: THREE.Object3D, mesh: THREE.Mesh, axis: 
   const index = geometry.index;
   const count = index ? index.count : position.count;
   if (count % 3) throw new Error('Mesh is not a triangle list.');
+  // A cut can expand each input triangle into three; leave room for the JS arrays and output buffers.
+  const estimatedBytes = count * attrs.reduce((sum, [, attr]) => sum + attr.itemSize, 0) * 3 * 8;
+  if (estimatedBytes > 512 * 1024 * 1024) throw new Error('This mesh is too complex to split safely in the browser. Simplify it first.');
   const get = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, i: number, k: number) => [a.getX(i), a.getY(i), a.getZ(i), a.getW(i)][k];
   type Vertex = {values: number[][]; distance: number};
   const vertex = (i: number): Vertex => {

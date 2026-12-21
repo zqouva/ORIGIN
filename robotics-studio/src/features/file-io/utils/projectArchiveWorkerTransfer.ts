@@ -21,10 +21,9 @@ export interface ProjectArchiveWorkerPayload {
   files: ProjectArchiveTransferFile[];
 }
 
-export interface ProjectArchiveWorkerResultPayload {
-  bytes: ArrayBuffer;
-  mimeType: string;
-}
+export type ProjectArchiveWorkerResultPayload =
+  | { blob: Blob }
+  | { bytes: ArrayBuffer; mimeType: string }; // Accept responses from older workers.
 
 interface SerializedProjectArchivePayload<TPayload> {
   payload: TPayload;
@@ -112,6 +111,7 @@ export function hydrateProjectArchiveEntriesFromWorker(
 export function hydrateProjectArchiveBlobFromWorker(
   payload: ProjectArchiveWorkerResultPayload,
 ): Blob {
+  if ('blob' in payload) return payload.blob;
   return new Blob([payload.bytes], {
     type: payload.mimeType || 'application/zip',
   });

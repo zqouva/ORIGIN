@@ -105,3 +105,17 @@ test('project archive worker client rejects immediately when Worker is unavailab
     });
   }
 });
+
+test('project archive worker client accepts the archive Blob without a byte-copy', async () => {
+  const fakeWorker = new FakeWorker();
+  const client = createProjectArchiveWorkerClient({
+    canUseWorker: () => true,
+    createWorker: () => fakeWorker as unknown as Worker,
+  });
+  const pending = client.build(new Map([['file.txt', 'hello']]));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const request = fakeWorker.postedMessages[0] as { requestId: number };
+  const blob = new Blob(['PK'], { type: 'application/zip' });
+  fakeWorker.emitMessage({ type: 'build-project-archive-result', requestId: request.requestId, result: { blob } });
+  assert.equal(await pending, blob);
+});

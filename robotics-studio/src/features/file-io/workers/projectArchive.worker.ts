@@ -40,16 +40,14 @@ async function handleWorkerMessage(message: ProjectArchiveWorkerRequest): Promis
         workerScope.postMessage(response);
       },
     });
-    const resultBytes = await blob.arrayBuffer();
     const response: ProjectArchiveWorkerResponse = {
       type: 'build-project-archive-result',
       requestId: message.requestId,
       result: {
-        bytes: resultBytes,
-        mimeType: blob.type || 'application/zip',
+        blob,
       } satisfies ProjectArchiveWorkerResultPayload,
     };
-    workerScope.postMessage(response, [resultBytes]);
+    workerScope.postMessage(response);
   } catch (error) {
     const response: ProjectArchiveWorkerResponse = {
       type: 'build-project-archive-error',

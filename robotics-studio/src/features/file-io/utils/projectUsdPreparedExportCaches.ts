@@ -1,4 +1,5 @@
-// 类型导入：zip 实例由调用方传入，避免把 export-vendor 拉进启动 chunk。
+import type { ProjectArchiveReader } from './projectArchiveReader.ts';
+// The legacy writer still accepts a JSZip instance.
 import type JSZip from 'jszip';
 
 import type { RobotData, UsdPreparedExportCache } from '@/types';
@@ -207,7 +208,7 @@ export async function writeUsdPreparedExportCaches(
 }
 
 export async function readUsdPreparedExportCaches(
-  zip: JSZip,
+  zip: ProjectArchiveReader,
   manifestPath?: string | null,
 ): Promise<Record<string, UsdPreparedExportCache>> {
   if (manifestPath === null) {
@@ -234,7 +235,7 @@ export async function readUsdPreparedExportCaches(
   const manifest = manifestValue;
   const caches: Record<string, UsdPreparedExportCache> = {};
 
-  await Promise.all(manifest.map(async (entry) => {
+  for (const entry of manifest) {
     const payloadEntry = zip.file(entry.cacheFile);
     if (!payloadEntry) {
       throw new Error(
@@ -249,17 +250,16 @@ export async function readUsdPreparedExportCaches(
     const payloadValue = parseJson(payloadContent, `USD prepared cache "${entry.cacheFile}"`);
     assertCachePayload(payloadValue, `USD prepared cache "${entry.cacheFile}"`);
     const payload = payloadValue;
-    const meshFilesEntries = await Promise.all(
-      payload.meshFiles.map(async (meshEntry) => {
+    const meshFilesEntries: Array<readonly [string, Blob]> = [];
+    for (const meshEntry of payload.meshFiles) {
         const meshFile = zip.file(meshEntry.archivePath);
         if (!meshFile) {
           throw new Error(
             `Invalid project file: missing required USD cache mesh at "${meshEntry.archivePath}"`,
           );
         }
-        return [meshEntry.path, await meshFile.async('blob')] as const;
-      }),
-    );
+        meshFilesEntries.push([meshEntry.path, await meshFile.async('blob')] as const);
+    }
 
     const normalizedKey = normalizeUsdCacheKey(payload.stageSourcePath || entry.stageSourcePath);
     if (!normalizedKey || caches[normalizedKey]) {
@@ -271,7 +271,7 @@ export async function readUsdPreparedExportCaches(
       robotData: payload.robotData,
       meshFiles: Object.fromEntries(meshFilesEntries),
     };
-  }));
+  }
 
   return caches;
 }

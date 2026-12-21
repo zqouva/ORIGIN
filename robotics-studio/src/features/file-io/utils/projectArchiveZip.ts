@@ -1,4 +1,4 @@
-// 类型导入：运行时实例在导入/导出函数内动态 import 创建，避免把 export-vendor 拉进启动 chunk。
+// Keep the legacy JSZip helpers available without loading them at startup.
 import type JSZip from 'jszip';
 
 import { assertProjectArchiveEntryPath } from './projectArchivePath.ts';
@@ -89,7 +89,7 @@ export async function loadProjectArchiveZip(
   limits: Readonly<ProjectArchiveLimits> = DEFAULT_PROJECT_ARCHIVE_LIMITS,
 ): Promise<JSZip> {
   assertProjectArchiveWithinLimits(file, undefined, limits);
-  // 动态加载：导入/导出项目压缩包时才拉 jszip，避免把 export-vendor 拉进启动 chunk。
+  // Only load JSZip when the legacy reader is requested.
   const { default: JSZipRuntime } = await import('jszip');
   const zip = await JSZipRuntime.loadAsync(
     file instanceof Blob ? await file.arrayBuffer() : file,
@@ -122,24 +122,32 @@ export async function buildProjectArchiveBlob(
     onProgress,
   }: BuildProjectArchiveBlobOptions = {},
 ): Promise<Blob> {
-  // 动态加载：导出项目压缩包时才拉 jszip，避免把 export-vendor 拉进启动 chunk。
-  const { default: JSZipRuntime } = await import('jszip');
-  const zip = new JSZipRuntime();
-  appendProjectArchiveEntriesToZip(zip, entries);
-
-  return await zip.generateAsync(
-    {
-      type: 'blob',
-      compression: 'DEFLATE',
-      compressionOptions: { level: compressionLevel },
-      platform: 'DOS',
-    },
-    (metadata) => {
-      onProgress?.({
-        completed: Math.round(metadata.percent),
-        total: 100,
-        label: metadata.currentFile ?? undefined,
+  const { ZipWriter, BlobWriter, BlobReader, TextReader, Uint8ArrayReader } = await import('@zip.js/zip.js');
+  const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false });
+  const sorted = [...entries.entries()].sort(([left], [right]) => left.localeCompare(right));
+  try {
+    for (let index = 0; index < sorted.length; index += 1) {
+      const [path, entry] = sorted[index];
+      assertProjectArchiveEntryPath(path, `archive entry "${path}"`);
+      const source = typeof entry === 'string'
+        ? new TextReader(entry)
+        : entry instanceof Blob
+          ? new BlobReader(entry)
+          : new Uint8ArrayReader(entry instanceof Uint8Array ? entry : new Uint8Array(entry));
+      await writer.add(path, source, {
+        level: compressionLevel,
+        lastModDate: new Date(1980, 0, 1, 0, 0, 0),
+        extendedTimestamp: false,
+        onprogress: (completed, total) => {
+          onProgress?.({ completed: Math.round(100 * (index + (total ? completed / total : 0)) / Math.max(sorted.length, 1)), total: 100, label: path });
+        },
       });
-    },
-  );
+    }
+    const result = await writer.close();
+    onProgress?.({ completed: 100, total: 100 });
+    return result;
+  } catch (error) {
+    await writer.close().catch(() => {});
+    throw error;
+  }
 }

@@ -1,5 +1,4 @@
-// 类型导入：zip 实例由调用方传入，避免把 export-vendor 拉进启动 chunk。
-import type JSZip from 'jszip';
+import { openProjectArchiveReader, type ProjectArchiveReader, type ProjectReadEntry } from './projectArchiveReader.ts';
 
 import type { AssetFile } from '../types';
 import type {
@@ -29,11 +28,7 @@ import {
   buildLibraryArchivePath,
   PROJECT_MANIFEST_FILE,
 } from './projectArchive';
-import {
-  DEFAULT_PROJECT_ARCHIVE_LIMITS,
-  getProjectArchiveEntryUncompressedSize,
-  loadProjectArchiveZip,
-} from './projectArchiveZip';
+import { DEFAULT_PROJECT_ARCHIVE_LIMITS } from './projectArchiveZip';
 import type {
   ProjectAssetsManifest,
   ProjectDerivedCaches,
@@ -93,7 +88,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function getRequiredArchiveEntry(zip: JSZip, path: string, label: string): JSZip.JSZipObject {
+function getRequiredArchiveEntry(zip: ProjectArchiveReader, path: string, label: string): ProjectReadEntry {
   const entry = zip.file(path);
   if (!entry) {
     throw new Error(`Invalid project file: missing required ${label} at "${path}"`);
@@ -102,7 +97,7 @@ function getRequiredArchiveEntry(zip: JSZip, path: string, label: string): JSZip
 }
 
 async function readRequiredArchiveText(
-  zip: JSZip,
+  zip: ProjectArchiveReader,
   path: string,
   label: string,
   allowEmpty = false,
@@ -115,7 +110,7 @@ async function readRequiredArchiveText(
 }
 
 async function loadRequiredJson(
-  zip: JSZip,
+  zip: ProjectArchiveReader,
   path: string,
   label: string,
 ): Promise<unknown> {
@@ -171,7 +166,7 @@ function assertMotorLibrary(
 }
 
 async function loadPackedAssetFiles(
-  zip: JSZip,
+  zip: ProjectArchiveReader,
   manifest: ProjectAssetsManifest,
 ): Promise<AssetFile[]> {
   const assetFiles: AssetFile[] = [];
@@ -195,7 +190,7 @@ async function loadPackedAssetFiles(
       entry.archivePath,
       `packed asset "${entry.logicalPath}"`,
     );
-    const entrySize = getProjectArchiveEntryUncompressedSize(archiveEntry);
+    const entrySize = archiveEntry.uncompressedSize ?? 0;
     if (entrySize > DEFAULT_PROJECT_ARCHIVE_LIMITS.maxSingleEntryBytes) {
       throw new Error(
         `Project archive asset "${entry.logicalPath}" is too large (${entrySize} bytes). Maximum: ${DEFAULT_PROJECT_ARCHIVE_LIMITS.maxSingleEntryBytes} bytes.`,
@@ -210,7 +205,7 @@ async function loadPackedAssetFiles(
 }
 
 async function loadLibraryFiles(
-  zip: JSZip,
+  zip: ProjectArchiveReader,
   manifest: ProjectAssetsManifest,
   packedAssetPaths: ReadonlySet<string>,
 ): Promise<ImportedProjectLibraryFile[]> {
@@ -358,7 +353,7 @@ function matchesGeneratedSourceDraft(
 }
 
 async function loadComponentSourceDrafts(
-  zip: JSZip,
+  zip: ProjectArchiveReader,
   manifestPath: string | undefined,
   workspace: AssemblyState,
   sourceContext: {
@@ -481,81 +476,84 @@ export async function readImportedProjectArchive(
   file: File | Blob | ArrayBuffer | Uint8Array,
   _lang: Language = 'en',
 ): Promise<ImportedProjectArchiveData> {
-  const zip = await loadProjectArchiveZip(file);
+  const zip = await openProjectArchiveReader(file);
+  try {
+    const manifestValue = await loadRequiredJson(
+      zip,
+      PROJECT_MANIFEST_FILE,
+      '3.0 project manifest',
+    );
+    assertProjectManifest(manifestValue);
+    const manifest = manifestValue;
 
-  const manifestValue = await loadRequiredJson(
-    zip,
-    PROJECT_MANIFEST_FILE,
-    '3.0 project manifest',
-  );
-  assertProjectManifest(manifestValue);
-  const manifest = manifestValue;
+    const workspaceValue = await loadRequiredJson(
+      zip,
+      manifest.entries.workspace,
+      'workspace state',
+    );
+    assertProjectWorkspace(workspaceValue);
 
-  const workspaceValue = await loadRequiredJson(
-    zip,
-    manifest.entries.workspace,
-    'workspace state',
-  );
-  assertProjectWorkspace(workspaceValue);
+    const workspaceHistoryValue = await loadRequiredJson(
+      zip,
+      manifest.entries.workspaceHistory,
+      'workspace history',
+    );
+    assertProjectWorkspaceHistory(workspaceHistoryValue);
 
-  const workspaceHistoryValue = await loadRequiredJson(
-    zip,
-    manifest.entries.workspaceHistory,
-    'workspace history',
-  );
-  assertProjectWorkspaceHistory(workspaceHistoryValue);
+    const assetManifestValue = await loadRequiredJson(
+      zip,
+      manifest.entries.assets,
+      'asset manifest',
+    );
+    assertProjectAssetsManifest(assetManifestValue);
+    const assetsManifest = assetManifestValue;
 
-  const assetManifestValue = await loadRequiredJson(
-    zip,
-    manifest.entries.assets,
-    'asset manifest',
-  );
-  assertProjectAssetsManifest(assetManifestValue);
-  const assetsManifest = assetManifestValue;
+    const allFileContentsValue = await loadRequiredJson(
+      zip,
+      manifest.entries.allFileContents,
+      'all file contents record',
+    );
+    assertAllFileContents(allFileContentsValue);
 
-  const allFileContentsValue = await loadRequiredJson(
-    zip,
-    manifest.entries.allFileContents,
-    'all file contents record',
-  );
-  assertAllFileContents(allFileContentsValue);
+    const motorLibraryValue = await loadRequiredJson(
+      zip,
+      manifest.entries.motorLibrary,
+      'motor library',
+    );
+    assertMotorLibrary(motorLibraryValue);
 
-  const motorLibraryValue = await loadRequiredJson(
-    zip,
-    manifest.entries.motorLibrary,
-    'motor library',
-  );
-  assertMotorLibrary(motorLibraryValue);
+    const assetFiles = await loadPackedAssetFiles(zip, assetsManifest);
+    const packedAssetPaths = new Set(assetFiles.map((assetFile) => assetFile.name));
+    const availableFiles = await loadLibraryFiles(zip, assetsManifest, packedAssetPaths);
+    const componentSourceDrafts = await loadComponentSourceDrafts(
+      zip,
+      manifest.entries.componentSourceDrafts,
+      workspaceValue,
+      { availableFiles, allFileContents: allFileContentsValue },
+    );
+    const usdPreparedExportCaches = await readUsdPreparedExportCaches(
+      zip,
+      manifest.entries.usdPreparedExportCaches ?? null,
+    );
 
-  const assetFiles = await loadPackedAssetFiles(zip, assetsManifest);
-  const packedAssetPaths = new Set(assetFiles.map((assetFile) => assetFile.name));
-  const availableFiles = await loadLibraryFiles(zip, assetsManifest, packedAssetPaths);
-  const componentSourceDrafts = await loadComponentSourceDrafts(
-    zip,
-    manifest.entries.componentSourceDrafts,
-    workspaceValue,
-    { availableFiles, allFileContents: allFileContentsValue },
-  );
-  const usdPreparedExportCaches = await readUsdPreparedExportCaches(
-    zip,
-    manifest.entries.usdPreparedExportCaches ?? null,
-  );
-
-  return {
-    manifest,
-    workspace: workspaceValue,
-    workspaceHistory: workspaceHistoryValue,
-    componentSourceDrafts,
-    assets: {
-      assetFiles,
-      availableFiles,
-      allFileContents: allFileContentsValue,
-      motorLibrary: motorLibraryValue,
-      selectedFileName: assetsManifest.selectedFileName,
-    },
-    derivedCaches: { usdPreparedExportCaches },
-    warnings: [],
-  };
+    return {
+      manifest,
+      workspace: workspaceValue,
+      workspaceHistory: workspaceHistoryValue,
+      componentSourceDrafts,
+      assets: {
+        assetFiles,
+        availableFiles,
+        allFileContents: allFileContentsValue,
+        motorLibrary: motorLibraryValue,
+        selectedFileName: assetsManifest.selectedFileName,
+      },
+      derivedCaches: { usdPreparedExportCaches },
+      warnings: [],
+    };
+  } finally {
+    await zip.close();
+  }
 }
 
 export async function importProject(
