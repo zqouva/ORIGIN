@@ -8,4 +8,4 @@ The user-provided `vesper.glb` retrieved from Google Drive was inspected locally
 - A browser test clipped the actual GLB through its X=0 scene plane into 252,685 and 250,729 textured-surface triangles. This is only a geometric test, not anatomical segmentation or a rig.
 - A browser test converted the full actual GLB to a single sampled convex hull, compiled it in MuJoCo, and stepped 0.02 s. The texture and concavity were lost as expected. This is not a standing, walking or collision validation.
 
-The FBX listed alongside the GLB on Hugging Face was not found in the connected Drive and was not downloaded or inspected. No actual-model joint rig or walking controller has been produced by these tests.
+The FBX listed alongside the GLB on Hugging Face was not found in the connected Drive and was not downloaded or inspected. An actual-model joint rig was subsequently added; see `vesper-glb-rig.md`. No walking controller has been validated.

@@ -4,15 +4,24 @@ import type {RobotData} from '@/types';
 import {generateMujocoXML} from '@/core/parsers';
 import type {MujocoAsset} from './physics';
 
+export type MujocoGlbVisual = { body:string; mesh:string; url:string; pos:number[]; quat:number[]; scale:number[] };
+
 /** Build an explicit MJCF snapshot and load its required local assets. No remote
  * fetches or silent filename substitutions: ambiguous meshes are rejected. */
-export async function buildMujocoProject(robot:RobotData, assets:Record<string,string>):Promise<{xml:string;assets:MujocoAsset[];warnings:string[]}> {
+export async function buildMujocoProject(robot:RobotData, assets:Record<string,string>):Promise<{xml:string;assets:MujocoAsset[];warnings:string[];visuals:MujocoGlbVisual[]}> {
   const warnings:string[]=[];
   let xml=generateMujocoXML({...robot,selection:{type:null,id:null}}, {addFloatBase:true,includeSceneHelpers:true,includeActuators:false,meshdir:'meshes/',preserveNumericPrecision:true,onWarning:message=>warnings.push(message)});
   const doc=new DOMParser().parseFromString(xml,'application/xml');
   if(doc.querySelector('parsererror')) throw new Error('Could not generate a valid MuJoCo document.');
   const files=[...doc.querySelectorAll('mesh[file]')].map(e=>e.getAttribute('file')!);
   const packed:MujocoAsset[]=[];
+  const visuals:MujocoGlbVisual[]=[];
+  const numbers=(value:string|null, fallback:number[], count:number):number[] => {
+    if (!value) return fallback;
+    const result=value.trim().split(/\s+/).map(Number);
+    if(result.length!==count || !result.every(Number.isFinite)) throw new Error('Invalid GLB visual transform in generated MJCF.');
+    return result;
+  };
   for(const file of new Set(files)) {
     if(file.startsWith('/') || file.includes('..') || file.includes('\\') || /^[a-z][a-z0-9+.-]*:/i.test(file)) throw new Error(`Unsupported mesh path: ${file}`);
     const name=file.split('/').pop()!.toLowerCase();
@@ -34,6 +43,18 @@ export async function buildMujocoProject(robot:RobotData, assets:Record<string,s
         import('three/examples/jsm/exporters/STLExporter.js'),
         import('../meshHull'),
       ]);
+      // Remember authored body-relative visual transforms before MuJoCo recenters
+      // its compiled mesh. Physics receives a hull; the viewer can draw the GLB.
+      for (const asset of doc.querySelectorAll('asset > mesh[file]')) {
+        if (asset.getAttribute('file')!==file) continue;
+        const mesh=asset.getAttribute('name'); if (!mesh) continue;
+        const scale=numbers(asset.getAttribute('scale'),[1,1,1],3);
+        for (const geom of doc.querySelectorAll('worldbody body > geom[mesh][group="1"]')) {
+          if (geom.getAttribute('mesh')!==mesh) continue;
+          const body=geom.parentElement?.getAttribute('name'); if (!body) continue;
+          visuals.push({body,mesh,url:matches[0],pos:numbers(geom.getAttribute('pos'),[0,0,0],3),quat:numbers(geom.getAttribute('quat'),[1,0,0,0],4),scale});
+        }
+      }
       const gltf=await new GLTFLoader(manager).parseAsync(bytes,'');
       try {
         let triangles=0;
@@ -58,12 +79,12 @@ export async function buildMujocoProject(robot:RobotData, assets:Record<string,s
         const newFile=`${file}.stl`;
         for(const element of doc.querySelectorAll('mesh[file]')) if(element.getAttribute('file')===file) element.setAttribute('file',newFile);
         packed.push({path:`meshes/${newFile}`,bytes:new Uint8Array(stl.buffer,stl.byteOffset,stl.byteLength)});
-        warnings.push(`Converted ${file} to a sampled convex STL hull for MuJoCo: textures and concave detail are omitted. This is not the original visual or a validated collision shape.`);
+        warnings.push(`Converted ${file} to a sampled convex STL hull for MuJoCo physics; the viewer attempts to draw the original GLB. This approximation is not a validated collision shape.`);
       } finally { disposeObject3D(gltf.scene,true); }
     } else packed.push({path:`meshes/${file}`,bytes:new Uint8Array(bytes)});
   }
   // Textures and non-mesh external assets need their own validated mappings.
   if(doc.querySelector('texture[file], hfield[file]')) throw new Error('External textures or height fields are not supported by this MuJoCo preview.');
   xml=new XMLSerializer().serializeToString(doc);
-  return {xml,assets:packed,warnings};
+  return {xml,assets:packed,warnings,visuals};
 }

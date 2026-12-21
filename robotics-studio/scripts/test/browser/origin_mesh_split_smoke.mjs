@@ -63,15 +63,15 @@ try {
  const conversion=await page.evaluate(async meshPath=>{
   const w=(await import('/src/store/workspaceStore.ts')).useWorkspaceStore.getState();
   const original=w.workspace.components[w.activeComponentId].robot;
-  const link=structuredClone(original.links.left_forearm);link.visual=link.visualBodies.at(-1);link.visualBodies=[];
+  const link=structuredClone(original.links.left_forearm);link.visual=link.visualBodies.at(-1);link.visualBodies=[];link.visual.origin.xyz={x:.1,y:.2,z:.3};link.visual.origin.rpy={r:0,p:0,y:.3};link.visual.dimensions={x:2,y:2,z:2};
   const robot={...original,links:{[link.id]:link},joints:{},rootLinkId:link.id};
   const assets=(await import('/src/store/assetsStore.ts')).useAssetsStore.getState().assets;
   const {buildMujocoProject}=await import('/src/origin/lab/mujoco/projectModel.ts');
   const {loadMujocoRuntime}=await import('/src/origin/lab/mujoco/runtime.ts');
   const {MujocoPhysics}=await import('/src/origin/lab/mujoco/physics.ts');
   const packed=await buildMujocoProject(robot,assets); const sim=MujocoPhysics.create(await loadMujocoRuntime(),packed.xml,packed.assets);
-  sim.step(undefined,10);const output={warnings:packed.warnings,time:sim.data.time,paths:packed.assets.map(a=>a.path)};sim.close();return output;
+  sim.step(undefined,10);const output={warnings:packed.warnings,time:sim.data.time,paths:packed.assets.map(a=>a.path),visuals:packed.visuals};sim.close();return output;
  },result.path);
- assert.ok(conversion.time>0);assert.ok(conversion.paths.some(p=>p.endsWith('.glb.stl')));assert.ok(conversion.warnings.some(w=>w.includes('textures')));
+ assert.ok(conversion.time>0);assert.ok(conversion.paths.some(p=>p.endsWith('.glb.stl')));assert.ok(conversion.warnings.some(w=>w.includes('convex')));assert.equal(conversion.visuals.length,1);assert.deepEqual(conversion.visuals[0].pos,[.1,.2,.3]);assert.deepEqual(conversion.visuals[0].scale,[2,2,2]);assert.ok(Math.abs(conversion.visuals[0].quat[0]-Math.cos(.15))<1e-6);
  assert.deepEqual(errors,[]);console.log('GLB split, textured part pairing, save/reopen and MuJoCo conversion passed',result);await page.close();
 } finally {await browser.close();}

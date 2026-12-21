@@ -67,3 +67,11 @@ test('WASM dynamics and contact trajectory match native MuJoCo 4.2.0 reference',
   assert.equal(sim.data.ncon,2);
  }finally{sim.close();}
 });
+
+test('free-base spawn grounds collision shapes without altering joint coordinates', async () => {
+ const {groundFreeBase}=await import('./groundSpawn');
+ const xml='<mujoco><worldbody><body pos="0 0 0"><freejoint/><geom type="box" pos="0 0 -0.3" size="0.1 0.1 0.2" mass="1" group="3"/></body></worldbody></mujoco>';
+ const sim=MujocoPhysics.create(mj,xml);
+ try { assert.equal(groundFreeBase(sim),true); assert.ok(Math.abs(sim.data.qpos[2]-.502)<1e-9); assert.ok(Math.abs(sim.data.geom_xpos[2]-.202)<1e-9); }
+ finally { sim.close(); }
+});
