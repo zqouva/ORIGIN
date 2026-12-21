@@ -7,6 +7,7 @@ import {useWorkspaceStore} from '@/store/workspaceStore';
 import {disposeObject3D} from '@/shared/utils/three/dispose';
 import {useWorkbenchStore} from '../workbench/workbenchStore';
 import {findRigidMeshParts, isolateRigidPart, type RigidMeshPart} from './meshParts';
+import {splitMeshByPlane} from './splitMesh';
 import './rigging.css';
 
 type Loaded = {scene: THREE.Object3D; parts: RigidMeshPart[]; animationCount: number};
@@ -21,10 +22,21 @@ export function RiggingPanel() {
   const paths = useMemo(() => Object.keys(assets).filter(k => /\.glb$/i.test(k)).sort(), [assets]);
   const [path,setPath] = useState(''), [loaded,setLoaded] = useState<Loaded|null>(null), [part,setPart] = useState(''), [link,setLink] = useState('');
   const [upAxis,setUpAxis] = useState<'y'|'z'>('y');
+  const [cutAxis,setCutAxis] = useState<'x'|'y'|'z'>('x');
+  const [cutOffset,setCutOffset] = useState('0');
   const [busy,setBusy] = useState(false), [message,setMessage] = useState('');
   const generation = useRef(0);
+  const bounds = useMemo(() => {
+    const mesh=loaded?.parts.find(p=>p.id===part)?.mesh;
+    if (!loaded || !mesh) return null;
+    loaded.scene.updateWorldMatrix(true,true);
+    if (Math.abs(loaded.scene.matrixWorld.determinant())<1e-12) return null;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const matrix=new THREE.Matrix4().copy(loaded.scene.matrixWorld).invert().multiply(mesh.matrixWorld);
+    return mesh.geometry.boundingBox?.clone().applyMatrix4(matrix) ?? null;
+  },[loaded,part]);
   useEffect(() => () => { generation.current++; }, []);
-  useEffect(() => () => { if (loaded) disposeObject3D(loaded.scene, true); }, [loaded]);
+  useEffect(() => () => { if (loaded) disposeObject3D(loaded.scene, true); }, [loaded?.scene]);
   useEffect(() => { if (link && !component?.robot.links[link]) setLink(''); }, [component,link]);
 
   const inspect = async () => {
@@ -52,6 +64,19 @@ export function RiggingPanel() {
       setMessage(`Found ${parts.length} rigid mesh ${parts.length === 1 ? 'part' : 'parts'}.`);
     } catch (error) { if (id === generation.current) setMessage(error instanceof Error ? error.message : 'Could not inspect GLB.'); }
     finally { if (id === generation.current) setBusy(false); }
+  };
+  const split = () => {
+    const selected = loaded?.parts.find(p => p.id === part);
+    if (!loaded || !selected || !selected.mesh.parent) return;
+    try {
+      const pieces = splitMeshByPlane(loaded.scene, selected.mesh, cutAxis, Number(cutOffset));
+      const parent = selected.mesh.parent;
+      parent.remove(selected.mesh); pieces.forEach(piece=>parent.add(piece));
+      selected.mesh.geometry.dispose();
+      const parts=findRigidMeshParts(loaded.scene);
+      setLoaded({...loaded,parts}); setPart(pieces[0].uuid);
+      setMessage('Split into two uncapped surfaces. Choose either piece to split again or attach to a link.');
+    } catch(error) { setMessage(error instanceof Error ? error.message : 'Could not split mesh.'); }
   };
   const pair = async () => {
     const selected = loaded?.parts.find(p => p.id === part);
@@ -92,13 +117,18 @@ export function RiggingPanel() {
     <button type="button" disabled={!path || busy} onClick={()=>void inspect()}>Inspect parts</button>
     {loaded && <>
       <label>Rigid part <select aria-label="Rigid mesh part" value={part} onChange={e=>setPart(e.target.value)}>{loaded.parts.map((p,i)=><option key={p.id} value={p.id}>{p.label} · {i+1}</option>)}</select></label>
+      <label>Cut axis (GLB scene) <select aria-label="Cut axis" value={cutAxis} onChange={e=>setCutAxis(e.target.value as 'x'|'y'|'z')}><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
+      {bounds && <p>Approximate {cutAxis.toUpperCase()} range: {bounds.min[cutAxis].toFixed(4)} to {bounds.max[cutAxis].toFixed(4)} (GLB scene units).</p>}
+      <label>Cut coordinate <input aria-label="Cut coordinate" type="number" step="any" value={cutOffset} onChange={e=>setCutOffset(e.target.value)}/></label>
+      <button type="button" disabled={!part || busy || cutOffset.trim()===''} onClick={split}>Split selected part</button>
+      <p>Plane cuts use GLB scene coordinates, before the up-axis conversion. Cut surfaces are open; textures and UVs are retained. Split repeatedly to isolate limbs.</p>
       <label>Target link <select aria-label="Pair target link" value={link} onChange={e=>setLink(e.target.value)}><option value="">Choose a link…</option>{Object.values(component?.robot.links ?? {}).map(l=><option key={l.id} value={l.id}>{l.name || l.id}</option>)}</select></label>
       <label>GLB up axis <select aria-label="GLB up axis" value={upAxis} onChange={e=>setUpAxis(e.target.value as 'y'|'z')}><option value="y">Y up (standard glTF)</option><option value="z">Z up</option></select></label>
       <button type="button" disabled={!link || !part || busy} onClick={()=>void pair()}>Add part to link</button>
       {loaded.animationCount > 0 && <p>Embedded GLB animations are not converted to robot joint keyframes.</p>}
-      {loaded.parts.length === 1 && <p>This GLB contains one mesh object. It cannot be automatically split into limbs by this tool.</p>}
+
     </>}
-    <p>Pairs visual geometry only. Set joint axes, pivots, limits, collision shapes and masses separately. Skinned, instanced and morph-target models are not supported. Existing visuals are retained. MuJoCo cannot directly use GLB visuals in this preview; convert them to a supported mesh format for simulation.</p>
+    <p>Pairs visual geometry only. Set joint axes, pivots, limits, collision shapes and masses separately. Skinned, instanced and morph-target models are not supported. Existing visuals are retained. MuJoCo preview converts GLB to untextured convex mesh approximations; these are not validated collision shapes.</p>
     <p role="status">{message || 'Mesh alignment uses the current robot pose and component coordinates.'}</p>
   </section></div>;
 }

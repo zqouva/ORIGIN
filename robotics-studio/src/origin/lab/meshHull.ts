@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { ConvexHull } from 'three/addons/math/ConvexHull.js';
 
 export type MeshHull = { vertices: number[]; indices: number[]; center: THREE.Vector3 };
-export function createMeshHull(object: THREE.Object3D, scale: THREE.Vector3): MeshHull {
+export function createMeshHull(object: THREE.Object3D, scale: THREE.Vector3, maxVertices = 300000): MeshHull {
   if (![scale.x, scale.y, scale.z].every((value) => Number.isFinite(value) && Math.abs(value) >= 1e-6 && Math.abs(value) <= 1e4)) throw new Error('Mesh scale is invalid.');
   object.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
@@ -17,7 +17,7 @@ export function createMeshHull(object: THREE.Object3D, scale: THREE.Vector3): Me
     const mesh = child as THREE.Mesh, position = mesh.geometry?.getAttribute('position');
     if (position) { meshes.push(mesh); vertexCount += position.count; }
   });
-  if (vertexCount < 4 || vertexCount > 300000) throw new Error('Mesh must contain between 4 and 300,000 vertices for convex approximation.');
+  if (vertexCount < 4 || vertexCount > maxVertices) throw new Error(`Mesh must contain between 4 and ${maxVertices.toLocaleString()} vertices for convex approximation.`);
   const stride = Math.max(1, Math.ceil(vertexCount / 1200));
   const points: THREE.Vector3[] = [], extremes: (THREE.Vector3 | undefined)[] = Array(6);
   let index = 0;
