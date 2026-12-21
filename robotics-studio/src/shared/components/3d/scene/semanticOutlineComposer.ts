@@ -23,7 +23,16 @@ const SELECTION_HIDDEN_COLOR = new THREE.Color('#fbbf24');
 // retain comparable visual weight without changing the semantic source color.
 const HOVER_OPACITY = 0.9;
 const SELECTION_OPACITY = 0.98;
-const OUTLINE_SAMPLE_COUNT = 4;
+const OUTLINE_SAMPLE_COUNT = 2;
+export const OUTLINE_MAX_PIXELS = 1_000_000;
+export const OUTLINE_DPR_CAP = 1.25;
+
+export function resolveOutlinePixelRatio(width: number, height: number, pixelRatio: number): number {
+  const w = Number.isFinite(width) && width > 0 ? width : 1;
+  const h = Number.isFinite(height) && height > 0 ? height : 1;
+  const dpr = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
+  return Math.min(dpr, OUTLINE_DPR_CAP, Math.sqrt(OUTLINE_MAX_PIXELS / (w * h)));
+}
 const OUTLINE_EDGE_STRENGTH = 14;
 const OUTLINE_EDGE_THICKNESS = 3;
 
@@ -61,19 +70,13 @@ export function createSemanticOutlineComposer({
   pixelRatio: number;
 }): SemanticOutlineComposer {
   const outlinePass = new OutlinePass(
-    new THREE.Vector2(
-      Math.max(1, width * pixelRatio),
-      Math.max(1, height * pixelRatio),
-    ),
+    new THREE.Vector2(1, 1),
     scene,
     camera,
   );
   const scratchRenderTarget = new THREE.WebGLRenderTarget(1, 1);
 
-  // OutlinePass normally detects edges at half resolution. That optimization
-  // makes diagonal semantic outlines visibly stair-step even though the main
-  // canvas uses MSAA. Keep edge detection at the framebuffer resolution and
-  // multisample the two geometry masks that establish the silhouette.
+  // Keep the outline targets bounded; they are separate from the main canvas.
   outlinePass.downSampleRatio = 1;
   const outlineSampleCount = Math.min(
     OUTLINE_SAMPLE_COUNT,
@@ -112,7 +115,7 @@ export function createSemanticOutlineComposer({
   outlinePass.hiddenEdgeColor.copy(HOVER_HIDDEN_COLOR);
 
   const setSize = (nextWidth: number, nextHeight: number, nextPixelRatio: number) => {
-    const effectivePixelRatio = Math.max(0.5, nextPixelRatio);
+    const effectivePixelRatio = resolveOutlinePixelRatio(nextWidth, nextHeight, nextPixelRatio);
     const effectiveWidth = Math.max(1, Math.round(nextWidth * effectivePixelRatio));
     const effectiveHeight = Math.max(1, Math.round(nextHeight * effectivePixelRatio));
     outlinePass.resolution.set(effectiveWidth, effectiveHeight);

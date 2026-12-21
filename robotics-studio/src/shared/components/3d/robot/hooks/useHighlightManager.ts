@@ -1,3 +1,4 @@
+import { restoreHighlightMaterialState, type HighlightedMaterialState } from '@/shared/components/3d/robot/utils/highlightMaterialState';
 import { useRef, useEffect, useCallback, useMemo } from 'react';
 import * as THREE from 'three';
 import type { UrdfLink } from '@/types/index';
@@ -60,16 +61,6 @@ export interface UseHighlightManagerResult {
     outV1: THREE.Vector3,
     outV2: THREE.Vector3,
   ) => void;
-}
-
-interface HighlightedMaterialState {
-  transparent: boolean;
-  opacity: number;
-  depthTest: boolean;
-  depthWrite: boolean;
-  colorHex?: number;
-  emissiveHex?: number;
-  emissiveIntensity?: number;
 }
 
 export interface HighlightedMeshSnapshot {
@@ -360,23 +351,7 @@ export function useHighlightManager({
         const materialState = snapshot.materialStates[index];
         if (!material || !materialState) return;
 
-        material.transparent = materialState.transparent;
-        material.opacity = materialState.opacity;
-        material.depthTest = materialState.depthTest;
-        material.depthWrite = materialState.depthWrite;
-        if (materialState.colorHex !== undefined && (material as any).color?.isColor) {
-          (material as any).color.setHex(materialState.colorHex);
-        }
-        if (materialState.emissiveHex !== undefined && (material as any).emissive?.isColor) {
-          (material as any).emissive.setHex(materialState.emissiveHex);
-        }
-        if (
-          materialState.emissiveIntensity !== undefined &&
-          'emissiveIntensity' in (material as any)
-        ) {
-          (material as any).emissiveIntensity = materialState.emissiveIntensity;
-        }
-        material.needsUpdate = true;
+        restoreHighlightMaterialState(material, materialState);
       });
       snapshot.activeRole = null;
       delete mesh.userData.__urdfHighlightSnapshot;

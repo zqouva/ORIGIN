@@ -17,6 +17,7 @@ import { type ColladaRootNormalizationHints } from './colladaRootNormalization';
 import { loadSerializedColladaSceneData } from './colladaParseWorkerBridge';
 import { parseColladaMeshDataWithWasm } from './colladaWasmParser';
 import { registerManagedTextureHandlers } from './textureLoaderHandlers';
+import { enableStaticMeshRaycastAcceleration } from './meshRaycastAcceleration';
 import { cleanFilePath } from './pathNormalization';
 import {
   failFastInDev,
@@ -624,7 +625,13 @@ export const createMeshLoader = (
         const preserveSkeletons = objectHasSkinnedMeshes(gltfModel.scene);
 
         return {
-          createInstance: () => cloneObject3DForReuse(gltfModel.scene, { preserveSkeletons }),
+          createInstance: () => {
+            const instance = cloneObject3DForReuse(gltfModel.scene, { preserveSkeletons });
+            instance.traverse((object) => {
+              if ((object as THREE.Mesh).isMesh) enableStaticMeshRaycastAcceleration(object as THREE.Mesh);
+            });
+            return instance;
+          },
           maxDimension: null,
           hasDeclaredUnitScale: false,
           supportsAutoUnitScale: false,

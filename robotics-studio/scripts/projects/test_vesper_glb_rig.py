@@ -4,13 +4,13 @@
 Requires numpy, mujoco and studio npm dependencies. Native MuJoCo tests use
 only authored collision primitives; visual GLBs are non-colliding and stripped.
 """
-import json, math, struct, subprocess, tempfile, xml.etree.ElementTree as ET
+import json, math, struct, subprocess, sys, tempfile, xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
 import mujoco
 import numpy as np
 ROOT=Path(__file__).resolve().parents[3]; STUDIO=ROOT/'robotics-studio'
-PROJECT=ROOT/'Vesper-GLB-Articulated.originproj'; SRC=ROOT/'google_drive/vesper.glb'
+PROJECT=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ROOT/'Vesper-GLB-Articulated.originproj'; SRC=ROOT/'google_drive/vesper.glb'
 
 def parseglb(data):
  magic,version,size=struct.unpack_from('<III',data); n,tag=struct.unpack_from('<II',data,12)

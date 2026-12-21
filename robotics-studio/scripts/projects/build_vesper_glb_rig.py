@@ -17,6 +17,8 @@ sys.argv=_argv
 
 SRC=Path(sys.argv[1]) if len(sys.argv)>1 else Path('google_drive/vesper.glb')
 OUT=Path(sys.argv[2]) if len(sys.argv)>2 else Path('Vesper-GLB-Articulated.originproj')
+PERFORMANCE = '--performance' in sys.argv[3:]
+COLOR_SIZE, DETAIL_SIZE = (1024, 256) if PERFORMANCE else (2048, 512)
 EXPECTED='33443b1bcbd1da0f996a6b509c9b7eca2df5c23468b09b630215eda946f4c654'
 raw=SRC.read_bytes()
 if hashlib.sha256(raw).hexdigest()!=EXPECTED: raise ValueError('Not the inspected Vesper GLB; refusing to apply its specific segmentation.')
@@ -37,7 +39,7 @@ norm=np.column_stack((norm[:,1],norm[:,0],-norm[:,2])).astype('<f4')
 images=[]
 for image_index,view in enumerate(views[4:7]):
  data=raw[binstart+view['byteOffset']:binstart+view['byteOffset']+view['byteLength']]
- size=2048 if image_index==1 else 512
+ size=COLOR_SIZE if image_index==1 else DETAIL_SIZE
  im=Image.open(io.BytesIO(data)).convert('RGB').resize((size,size),Image.Resampling.LANCZOS)
  buf=io.BytesIO();im.save(buf,format='JPEG',quality=94,subsampling=0,optimize=True);images.append(buf.getvalue())
 
@@ -117,14 +119,14 @@ for name in sorted(set(names)):
 assert sum(np.count_nonzero(names==name) for name in set(names))==len(tri)
 robot={'name':'vesper_glb_articulated','links':r.links,'joints':r.joints,'rootLinkId':'pelvis','materials':{}}
 transform={'position':vec((0,0,0)),'rotation':{'r':0,'p':0,'y':0}}
-name='vesper_glb_articulated.urdf';title='Vesper — GLB Articulated'
+name='vesper_glb_articulated.urdf';title='Vesper — GLB Articulated' + (' Performance' if PERFORMANCE else '')
 workspace={'name':title,'transform':transform,'components':{'vesper':{'id':'vesper','name':robot['name'],'sourceFile':name,'robot':robot,'transform':transform,'visible':True}},'bridges':{}}
 manifest={'version':'3.0','metadata':{'name':title,'lastModified':'2026-12-06T00:00:00.000Z'},'entries':{'workspace':'workspace/state.json','workspaceHistory':'history/workspace.json','assets':'assets/manifest.json','allFileContents':'library/all-file-contents.json','motorLibrary':'library/motor-library.json'}}
 assets_manifest={'availableFiles':[{'name':name,'format':'urdf'}],'selectedFileName':name,'packedFiles':[{'logicalPath':p,'archivePath':'assets/files/'+p} for p in assets]}
 # Do not insert a white URDF material over the GLB's embedded textures.
 urdf=make_urdf(r).replace('    <material name="ffffff"><color rgba="1.0 1.0 1.0 1"/></material>\n','')
 animation={'version':1,'frames':[{'time':0,'pose':{}},{'time':1,'pose':{'left_elbow_joint':.45,'right_elbow_joint':-.45,'left_knee_joint':.25,'right_knee_joint':.25}},{'time':2,'pose':{}}]}
-notice=f'''# {title}\n\nUses the supplied Vesper GLB, partitioned into {len(assets)} textured rigid visual sections. All {len(tri):,} source triangles are retained in the rest pose. The base-color texture was resized from 4096 to 2048 pixels; normal and metallic/roughness textures were resized to 512 pixels, and all were recompressed. Joints are an independently built G1-inspired articulated tree; source has no skeleton. Pivots and partitions are inferred, not ground truth. Fingers are rigid with each hand.\n\nSIMULATION PROTOTYPE ONLY: collision boxes, masses, inertias, limits and effort values are estimates; armor is visual-only and can intersect during movement. MuJoCo physics uses simplified convex hulls; the viewer overlays the textured visual parts when they load. The model is not a tested hardware design. No stable balance or walking is claimed.\n'''
+notice=f'''# {title}\n\nUses the supplied Vesper GLB, partitioned into {len(assets)} textured rigid visual sections. All {len(tri):,} source triangles are retained in the rest pose. The base-color texture was resized from 4096 to {COLOR_SIZE} pixels; normal and metallic/roughness textures were resized to {DETAIL_SIZE} pixels, and all were recompressed. Joints are an independently built G1-inspired articulated tree; source has no skeleton. Pivots and partitions are inferred, not ground truth. Fingers are rigid with each hand.\n\nSIMULATION PROTOTYPE ONLY: collision boxes, masses, inertias, limits and effort values are estimates; armor is visual-only and can intersect during movement. MuJoCo physics uses simplified convex hulls; the viewer overlays the textured visual parts when they load. The model is not a tested hardware design. No stable balance or walking is claimed.\n'''
 code={'format':'origincode','version':1,'language':'python','files':[{'path':'main.py','content':'print("Simulation prototype only; no hardware commands.")\n'},{'path':'README.md','content':notice}],'entry':'main.py','buildSources':[],'includeDirs':[]}
 contents={name:urdf,'origin/animation.json':json.dumps(animation),'origin/code.origincode':json.dumps(code)}
 with ZipFile(OUT,'w',ZIP_DEFLATED,compresslevel=6) as z:
