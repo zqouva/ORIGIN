@@ -1,0 +1,7 @@
+# Visual layer groups
+
+Open **Toolbox → Layers** to create named groups or add the empty **Outer shell / Inner shell** template. Assign each existing visual piece in the active component to one group. Show and Hide change the selected visual pieces without removing geometry; save an ORIGIN project to retain assignments and visibility. Group deletion only deletes the grouping. Locked links must be unlocked before their visuals can be changed.
+
+Groups reference whole visual objects, not individual faces, and do not split geometry. Existing assignments become unavailable when their referenced geometry is removed or replaced; reassign them rather than relying on an old index. Visibility is an editor display property: hiding armor does not remove it from exported URDF, collision, or simulation. Project archive save/reopen retains it.
+
+The original Vesper GLB has one mesh and no named inner/outer parts or skeleton. The 15 current Vesper visuals are anatomical partitions of that surface, not separated armor and inner-shell geometry. The template is deliberately empty: assigning a whole combined piece to a shell group cannot reveal a separate surface beneath it. Precise separation still requires identifying source faces and splitting them; any missing underlying geometry remains missing. The existing Mesh pairing tool offers plane cuts, but it cannot automatically distinguish armor from inner shell. The existing Paint tool changes face/material groups; it is not a UV texture brush or a replacement for Blender/Substance Painter.

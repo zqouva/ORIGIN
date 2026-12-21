@@ -6,3 +6,5 @@
 .origin-rig-panel select{max-width:290px;background:#242a33;color:#f4f5f7;border:1px solid #4a5260;border-radius:5px;padding:6px}
 .origin-rig-panel button{border:1px solid #4a5260;background:#242a33;color:#f4f5f7;border-radius:5px;padding:5px 9px}
 .origin-rig-panel button:disabled{opacity:.45}
+.origin-face-preview{width:100%;height:280px;background:#161b24;border:1px solid #4a5260;border-radius:5px;overflow:hidden;touch-action:none}.origin-face-preview canvas{display:block}.origin-model-actions{display:flex;flex-wrap:wrap;gap:5px}.origin-rig-panel summary{cursor:pointer;margin-top:12px}.origin-rig-panel input[type=number]{width:100px;background:#242a33;color:#f4f5f7;border:1px solid #4a5260;border-radius:5px;padding:6px}
+.origin-model-move{display:flex;align-items:center;flex-wrap:wrap;gap:5px}.origin-model-move label{gap:3px}.origin-model-move input[type=number]{width:63px}

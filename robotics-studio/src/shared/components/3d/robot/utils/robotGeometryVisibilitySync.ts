@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 
 import type { UrdfLink } from '@/types/index';
+import { getVisualGeometryEntries } from '@/core/robot/visualBodies';
 
 import { shouldSyncDirectLinkChildVisibility } from '@/shared/components/3d/robot/utils/runtimeVisibility';
 import { syncCollisionGroupVisibility } from '@/shared/components/3d/robot/utils/collisionVisibilitySync';
 import { syncCoplanarGroundDepth } from './coplanarGroundDepth';
+
+type RuntimeVisibilityNode = THREE.Object3D & { isURDFLink?: boolean; isURDFCollider?: boolean; isURDFVisual?: boolean; isMesh?: boolean };
+const runtimeNode = (node: THREE.Object3D): RuntimeVisibilityNode => node as RuntimeVisibilityNode;
 
 function resolveLinkNameForNode(
   node: THREE.Object3D,
@@ -30,12 +34,14 @@ function isVisualGeometryVisible(
   linkData: UrdfLink | undefined,
   showVisual: boolean,
   forceHidden: boolean,
+  objectIndex: number,
 ): boolean {
   if (forceHidden) {
     return false;
   }
 
-  return showVisual && linkData?.visible !== false && linkData?.visual.visible !== false;
+  const geometry = linkData ? getVisualGeometryEntries(linkData).find((entry) => entry.objectIndex === objectIndex)?.geometry : undefined;
+  return showVisual && linkData?.visible !== false && geometry?.visible !== false;
 }
 
 export interface SyncRobotGeometryVisibilityOptions {
@@ -61,12 +67,18 @@ export function syncRobotGeometryVisibility({
 }: SyncRobotGeometryVisibilityOptions): boolean {
   let changed = false;
   const isCollisionGroup = (node: THREE.Object3D): boolean =>
-    Boolean((node as any).isURDFCollider || node.userData?.isCollisionGroup === true);
+    Boolean(runtimeNode(node).isURDFCollider || node.userData?.isCollisionGroup === true);
 
-  const walkNode = (node: THREE.Object3D, currentLinkName: string | null) => {
-    const nextLinkName = (node as any).isURDFLink && node.name ? node.name : currentLinkName;
+  const walkNode = (node: THREE.Object3D, currentLinkName: string | null, inheritedVisualIndex: number) => {
+    const nextLinkName = runtimeNode(node).isURDFLink && node.name ? node.name : currentLinkName;
     const linkName = resolveLinkNameForNode(node, nextLinkName);
     const linkData = linkName ? robotLinks?.[linkName] : undefined;
+    const metadataIndex = node.userData?.visualObjectIndex;
+    let visualIndex = Number.isInteger(metadataIndex) && metadataIndex >= 0 ? metadataIndex as number : inheritedVisualIndex;
+    if (runtimeNode(node).isURDFLink) visualIndex = 0;
+    else if (node.parent && runtimeNode(node.parent).isURDFLink && shouldSyncDirectLinkChildVisibility(node) && !(Number.isInteger(metadataIndex) && metadataIndex >= 0)) {
+      visualIndex = node.parent.children.filter(shouldSyncDirectLinkChildVisibility).indexOf(node);
+    }
     const forceHidden = shouldHideMjcfWorldRuntimeLink(sourceFormat, showMjcfWorldLink, linkName);
 
     if (isCollisionGroup(node)) {
@@ -97,7 +109,7 @@ export function syncRobotGeometryVisibility({
     }
 
     if (node.userData?.isVisualGroup) {
-      const isVisible = isVisualGeometryVisible(linkData, showVisual, forceHidden);
+      const isVisible = isVisualGeometryVisible(linkData, showVisual, forceHidden, visualIndex);
       if (node.visible !== isVisible) {
         changed = true;
       }
@@ -105,7 +117,7 @@ export function syncRobotGeometryVisibility({
     }
 
     if (shouldSyncDirectLinkChildVisibility(node)) {
-      const isVisible = isVisualGeometryVisible(linkData, showVisual, forceHidden);
+      const isVisible = isVisualGeometryVisible(linkData, showVisual, forceHidden, visualIndex);
       if (node.visible !== isVisible) {
         changed = true;
       }
@@ -113,24 +125,24 @@ export function syncRobotGeometryVisibility({
     }
 
     if (
-      (node as any).isMesh &&
+      runtimeNode(node).isMesh &&
       node.userData?.isVisual &&
       !node.userData?.isCollision &&
       !node.userData?.isCollisionMesh
     ) {
-      const isVisible = isVisualGeometryVisible(linkData, showVisual, forceHidden);
+      const isVisible = isVisualGeometryVisible(linkData, showVisual, forceHidden, visualIndex);
       if (node.visible !== isVisible) {
         changed = true;
       }
       node.visible = isVisible;
     }
 
-    if ((node as any).isMesh && !node.userData?.isCollision && !node.userData?.isCollisionMesh) {
+    if (runtimeNode(node).isMesh && !node.userData?.isCollision && !node.userData?.isCollisionMesh) {
       let parent = node.parent;
       let isUrdfVisual = false;
 
       while (parent && parent !== robot) {
-        if ((parent as any).isURDFVisual) {
+        if (runtimeNode(parent).isURDFVisual) {
           isUrdfVisual = true;
           break;
         }
@@ -141,7 +153,7 @@ export function syncRobotGeometryVisibility({
       }
 
       if (isUrdfVisual) {
-        const isVisible = isVisualGeometryVisible(linkData, showVisual, forceHidden);
+        const isVisible = isVisualGeometryVisible(linkData, showVisual, forceHidden, visualIndex);
         if (node.visible !== isVisible) {
           changed = true;
         }
@@ -150,12 +162,12 @@ export function syncRobotGeometryVisibility({
     }
 
     for (let index = 0; index < node.children.length; index += 1) {
-      walkNode(node.children[index], nextLinkName);
+      walkNode(node.children[index], nextLinkName, visualIndex);
     }
   };
 
   for (let index = 0; index < robot.children.length; index += 1) {
-    walkNode(robot.children[index], null);
+    walkNode(robot.children[index], null, 0);
   }
 
   // The loader sets the depth policy from the projected model, including mixed assemblies.

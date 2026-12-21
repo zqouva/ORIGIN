@@ -2,7 +2,7 @@ import { restoreHighlightMaterialState, type HighlightedMaterialState } from '@/
 import { useRef, useEffect, useCallback, useMemo } from 'react';
 import * as THREE from 'three';
 import type { UrdfLink } from '@/types/index';
-import { getCollisionGeometryByObjectIndex } from '@/core/robot/index';
+import { getCollisionGeometryByObjectIndex, getVisualGeometryEntries } from '@/core/robot/index';
 import { createHighlightOverrideMaterial } from '@/shared/components/3d/materials';
 import { disposeMaterial } from '@/shared/utils/three/dispose';
 import { useSemanticOutline } from '@/shared/components/3d/scene/SemanticOutline';
@@ -172,9 +172,9 @@ export function useHighlightManager({
         return showCollisionRef.current && geometry?.visible !== false;
       }
 
-      return (
-        showVisualRef.current && linkData?.visible !== false && linkData?.visual.visible !== false
-      );
+      const visualIndex = Number.isInteger(mesh.userData?.visualObjectIndex) ? mesh.userData.visualObjectIndex as number : 0;
+      const visual = linkData && getVisualGeometryEntries(linkData).find((entry) => entry.objectIndex === visualIndex)?.geometry;
+      return showVisualRef.current && linkData?.visible !== false && visual?.visible !== false;
     },
     [getColliderIndex, getCollisionGeometryByIndex],
   );
@@ -500,7 +500,7 @@ export function useHighlightManager({
             const linkData = robotLinksRef.current?.[linkName];
             if (
               targetSubType === 'visual' &&
-              (linkData?.visible === false || linkData?.visual.visible === false)
+              (linkData?.visible === false || (linkData && getVisualGeometryEntries(linkData).every((entry) => entry.geometry.visible === false)))
             ) {
               return;
             }

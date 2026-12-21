@@ -1,0 +1,4 @@
+.origin-layer-create,.origin-layer-group{display:flex;align-items:center;gap:6px;margin:8px 0}
+.origin-layer-create input{min-width:0;flex:1;background:#242a33;color:#f4f5f7;border:1px solid #4a5260;border-radius:5px;padding:6px}
+.origin-layer-group strong{flex:1}.origin-layer-group span{color:#b7bfcb;font-size:11px}
+.origin-layer-panel label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.origin-layer-panel label select{width:145px;flex:none}

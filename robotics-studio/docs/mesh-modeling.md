@@ -1,0 +1,35 @@
+# Face modeling (early tools)
+
+The mesh inspector supports editing a rigid, self-contained GLB asset. In **Toolbox → Mesh pairing**, choose a GLB asset from the project, select **Inspect parts**, choose a part, and open **Face modeling**. Click its preview to select faces with a spherical brush; drag to orbit, scroll to zoom, and Shift-click or use the checkbox to subtract. The default brush selects through the mesh, so inspect the back of the model before applying changes. Enable **Connected brush (shared edges)** to select only candidate faces connected to the clicked face by indexed edges. This helps avoid selecting disconnected surfaces behind it, but is not an occlusion test: a connected surface can still wrap around to the back. UV seams and non-indexed triangles stop connectivity; use a smaller radius if the brush exceeds 50,000 candidate faces.
+
+You can separate or delete selected faces and move their vertices by a mesh-local XYZ offset. Moving shared vertices also moves neighboring faces; normals are recomputed. Undo and redo traverse up to eight recent inspector edits within a 256 MB retained-geometry budget; older edits can be dropped and an oversized edit may be non-undoable. History includes plane cuts, but does not revert edits already applied to a robot visual. Separations and deletions leave open surfaces rather than inventing caps. Texture coordinates and material slots are retained by a separation.
+
+To use edited parts on a robot, select a target link whose existing visual references the inspected GLB, then choose **Replace matching visual with edited parts**. This retains the original asset, preserves the visual's transform and creates separate visual GLBs. Save the project. Assign those pieces to groups in **Toolbox → Layers**; group visibility is display-only and does not delete collision geometry or change simulation. The separate **Add part to link** button adds an extra visual and does not replace the original.
+
+The inspector edits its own copy, not the source asset. It rejects skinned, instanced and morph-target meshes, unsupported attributes and unsafe allocations. Face moves reject tangent-bearing geometry. Meshes with custom face-material groups or submesh filters cannot be replaced by this tool. The preview uses a separate WebGL context and works best on individual moderate-sized parts, not giant meshes. This is not a complete Blender-style modeler: there are no sculpt brushes, retopology, UV editing or texture painting yet. Extrusion and subdivision have the limitations below. Vesper's armor and inner surfaces are not automatically classified; missing inner geometry is not generated.
+
+## Selection growth and smoothing
+
+**Grow selection** adds faces sharing a vertex index with a selected face; **Shrink selection** removes selected faces touching an unselected face at a vertex. This follows Inca's face-selection behavior, implemented in ORIGIN rather than running Inca's Rust kernel. UV seams, disconnected vertices and non-indexed triangles are not welded; adjacency stops there.
+
+**Smooth selected faces** uses the exact Humanoit topology function to average selected vertices toward their triangle neighbors by the chosen strength (greater than 0, up to 1). All faces sharing those vertices are affected. Smoothing is a destructive shape change, not an automatic surface or armor classifier, and repeated smoothing may shrink or distort a mesh. Inspect the result, use Undo if necessary, then apply and save. UV coordinates are retained but can stretch. Tangent-bearing meshes are rejected. These tools operate on rigid meshes only.
+
+See `third_party/README.md` for upstream revisions, licenses, and the distinction between executable Humanoit code and reference-only Inca and Blender add-on source. Copying the Blender add-on mapping does not add VRM support.
+
+## Region extrusion
+
+**Extrude selected faces** ports the keep-faces-together, one-division, local-normal path of Inca's face extrusion to the inspector's triangle geometry. It duplicates selected vertices, moves the cap along averaged selected-face normals, and creates two wall triangles per selected boundary edge. It can create new surfaces and changes the model; it does not identify Vesper's armor or recover missing inner-shell geometry. Undo restores the previous mesh in the inspector, subject to the history limits. Apply the edited part to a matching visual and save to keep it.
+
+This is a limited port, not all of Inca's extrusion options: it has no divisions, scaling, rotation, offset or separate-face mode. Adjacency follows vertex indices, so UV seams and non-indexed triangles create separate boundaries. Wall UVs are collapsed onto the existing edge, as in this Inca path, and may need UV editing elsewhere. Normals are recomputed and can change shading. Inconsistent selected-edge winding, degenerate selected triangles, tangent-bearing or oversized meshes are rejected; this check does not certify the entire mesh as manifold. Up to 50,000 selected triangles can be extruded at once.
+
+## Whole-part subdivision
+
+**Subdivide whole part** ports Inca's linear subdivision for triangular input. Each triangle is divided into three quads and those quads are triangulated for GLB output, producing six triangles per original triangle without intentionally changing the surface. **Smooth subdivide whole part** ports Inca's Catmull–Clark face, edge and vertex rules and changes the shape. Both operate on the entire selected part, not the selected faces, and support one subdivision level per click and bounded inspector undo/redo. Apply to a visual and save to retain the result.
+
+Subdivision interpolates float UVs and colors, retains material slots, and recomputes normals, which can alter shading. It follows vertex-index topology: UV seams and non-indexed geometry are separate, so smooth subdivision can pull seams apart. Standard non-normalized float attributes are required; tangent-bearing, custom-attribute, oversized, skinned and morph-target meshes are rejected. Each operation increases triangle count sixfold and is limited to a million output triangles. This is not the complete Inca polygon kernel.
+
+## Poke and reverse faces
+
+**Poke selected faces** ports Inca's triangle case: each selected triangle becomes three triangles around its centroid. Positions and float UVs/colors are interpolated, material assignments are retained and normals are recomputed. **Reverse selected faces** flips triangle winding, which can make a face invisible from the original side; recomputing shared-vertex normals may affect adjacent shading. Both support inspector undo and redo. They reject tangent-bearing meshes; poke also rejects non-float and custom vertex attributes.
+
+The history is local to the current inspector session, is bounded by eight edits and a 256 MB geometry budget, and is cleared when changing or reinspecting an asset. It does not reverse an edit already applied to a visual; use the project/workspace history for that.

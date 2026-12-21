@@ -8,6 +8,9 @@ import {disposeObject3D} from '@/shared/utils/three/dispose';
 import {useWorkbenchStore} from '../workbench/workbenchStore';
 import {findRigidMeshParts, isolateRigidPart, type RigidMeshPart} from './meshParts';
 import {splitMeshByPlane} from './splitMesh';
+import {extrudeSelectedFaces, moveSelectedFaces, pokeSelectedFaces, resizeFaceSelection, reverseSelectedFaces, smoothSelectedFaces, splitSelectedFaces, subdivideMesh} from './faceModeling';
+import {FaceSelectionPreview} from './FaceSelectionPreview';
+import {MeshEditHistory} from './meshEditHistory';
 import './rigging.css';
 
 type Loaded = {scene: THREE.Object3D; parts: RigidMeshPart[]; animationCount: number};
@@ -26,6 +29,17 @@ export function RiggingPanel() {
   const [cutOffset,setCutOffset] = useState('0');
   const [busy,setBusy] = useState(false), [message,setMessage] = useState('');
   const generation = useRef(0);
+  const [modelOpen,setModelOpen] = useState(false), [radius,setRadius] = useState('0.03'), [subtract,setSubtract] = useState(false), [connectedBrush,setConnectedBrush] = useState(false);
+  const [selection,setSelection] = useState<Set<number>>(() => new Set()), [canUndo,setCanUndo] = useState(false), [canRedo,setCanRedo] = useState(false), [historyLimited,setHistoryLimited] = useState(false);
+  const [move,setMove] = useState({x:'0',y:'0',z:'0'});
+  const [smoothStrength,setSmoothStrength] = useState('0.25'), [extrudeDistance,setExtrudeDistance] = useState('0.01');
+  const historyRef = useRef<MeshEditHistory | null>(null);
+  const clearUndo = () => { historyRef.current?.clear(); historyRef.current = null; setCanUndo(false); setCanRedo(false); setHistoryLimited(false); };
+  const installEdit = (scene: THREE.Object3D, parent: THREE.Object3D, original: THREE.Mesh, pieces: THREE.Mesh[]) => {
+    const history = historyRef.current ?? new MeshEditHistory(scene); historyRef.current = history;
+    history.apply({parent, original, pieces}); setCanUndo(history.canUndo); setCanRedo(history.canRedo); setHistoryLimited(!history.canUndo);
+  };
+
   const bounds = useMemo(() => {
     const mesh=loaded?.parts.find(p=>p.id===part)?.mesh;
     if (!loaded || !mesh) return null;
@@ -36,13 +50,15 @@ export function RiggingPanel() {
     return mesh.geometry.boundingBox?.clone().applyMatrix4(matrix) ?? null;
   },[loaded,part]);
   useEffect(() => () => { generation.current++; }, []);
-  useEffect(() => () => { if (loaded) disposeObject3D(loaded.scene, true); }, [loaded?.scene]);
+  const loadedScene = loaded?.scene;
+  useEffect(() => () => { const history = historyRef.current; if (history && history.scene === loadedScene) { history.clear(); historyRef.current = null; } if (loadedScene) disposeObject3D(loadedScene, true); }, [loadedScene]);
+  useEffect(() => { setSelection(new Set()); }, [part, loaded?.scene]);
   useEffect(() => { if (link && !component?.robot.links[link]) setLink(''); }, [component,link]);
 
   const inspect = async () => {
     const url = assets[path];
     if (!url || (!url.startsWith('blob:') && !url.startsWith('data:'))) { setMessage('Choose a local GLB from the asset library.'); return; }
-    const id = ++generation.current; setBusy(true); setMessage('Reading GLB…'); setPart(''); setLoaded(null);
+    clearUndo(); const id = ++generation.current; setBusy(true); setMessage('Reading GLB…'); setPart(''); setLoaded(null);
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error('Could not read the local GLB.');
@@ -71,12 +87,130 @@ export function RiggingPanel() {
     try {
       const pieces = splitMeshByPlane(loaded.scene, selected.mesh, cutAxis, Number(cutOffset));
       const parent = selected.mesh.parent;
-      parent.remove(selected.mesh); pieces.forEach(piece=>parent.add(piece));
-      selected.mesh.geometry.dispose();
+      installEdit(loaded.scene, parent, selected.mesh, pieces);
       const parts=findRigidMeshParts(loaded.scene);
       setLoaded({...loaded,parts}); setPart(pieces[0].uuid);
       setMessage('Split into two uncapped surfaces. Choose either piece to split again or attach to a link.');
     } catch(error) { setMessage(error instanceof Error ? error.message : 'Could not split mesh.'); }
+  };
+  const splitSelection = (remove = false) => {
+    const target = loaded?.parts.find(item => item.id === part)?.mesh;
+    if (!loaded || !target?.parent) return;
+    try {
+      const pieces = splitSelectedFaces(target, selection);
+      const parent = target.parent;
+      const kept = remove ? [pieces[1]] : pieces;
+      if (remove) pieces[0].geometry.dispose();
+      installEdit(loaded.scene, parent, target, kept);
+      setLoaded({ ...loaded, parts: findRigidMeshParts(loaded.scene) }); setPart(kept[0].uuid); setSelection(new Set());
+      setMessage(remove ? 'Selected faces removed in the inspector. Undo or apply the edit to a visual.' : 'Selection and remainder are now separate parts. This edit is only in the inspector until applied to a visual.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not split selection.'); }
+  };
+  const moveFaces = () => {
+    const target = loaded?.parts.find(item => item.id === part)?.mesh;
+    if (!loaded || !target?.parent) return;
+    try {
+      if (Object.values(move).some(value => !value.trim())) throw new Error('Enter all three move values.');
+      const edited = moveSelectedFaces(target, selection, new THREE.Vector3(Number(move.x), Number(move.y), Number(move.z)));
+      installEdit(loaded.scene, target.parent, target, [edited]);
+      setLoaded({ ...loaded, parts: findRigidMeshParts(loaded.scene) }); setPart(edited.uuid); setSelection(new Set());
+      setMessage('Moved selected vertices; adjacent faces sharing vertices moved too. Apply to a visual to keep this edit.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not move faces.'); }
+  };
+  const resizeSelection = (shrink: boolean) => {
+    const target = loaded?.parts.find(item => item.id === part)?.mesh;
+    if (!target) return;
+    try { setSelection(resizeFaceSelection(target, selection, shrink)); setMessage(shrink ? 'Selection shrunk across shared vertices.' : 'Selection grown across shared vertices.'); }
+    catch (error) { setMessage(error instanceof Error ? error.message : 'Could not resize selection.'); }
+  };
+  const smoothFaces = () => {
+    const target = loaded?.parts.find(item => item.id === part)?.mesh;
+    if (!loaded || !target?.parent) return;
+    try {
+      if (!smoothStrength.trim()) throw new Error('Enter a smoothing strength.');
+      const edited = smoothSelectedFaces(target, selection, Number(smoothStrength));
+      installEdit(loaded.scene, target.parent, target, [edited]);
+      setLoaded({ ...loaded, parts: findRigidMeshParts(loaded.scene) }); setPart(edited.uuid); setSelection(new Set());
+      setMessage('Smoothed selected vertices; shared neighbors may move. Apply to a visual to keep this edit.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not smooth faces.'); }
+  };
+  const extrudeFaces = () => {
+    const target = loaded?.parts.find(item => item.id === part)?.mesh;
+    if (!loaded || !target?.parent) return;
+    try {
+      if (!extrudeDistance.trim()) throw new Error('Enter an extrusion distance.');
+      const edited = extrudeSelectedFaces(target, selection, Number(extrudeDistance));
+      installEdit(loaded.scene, target.parent, target, [edited]);
+      setLoaded({ ...loaded, parts: findRigidMeshParts(loaded.scene) }); setPart(edited.uuid); setSelection(new Set());
+      setMessage('Extruded selected faces in the inspector. Apply to a visual to keep this edit.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not extrude faces.'); }
+  };
+  const editSelectedTopology = (mode: 'poke' | 'reverse') => {
+    const target = loaded?.parts.find(item => item.id === part)?.mesh;
+    if (!loaded || !target?.parent) return;
+    try {
+      const edited = mode === 'poke' ? pokeSelectedFaces(target, selection) : reverseSelectedFaces(target, selection);
+      installEdit(loaded.scene, target.parent, target, [edited]);
+      setLoaded({ ...loaded, parts: findRigidMeshParts(loaded.scene) }); setPart(edited.uuid); setSelection(new Set());
+      setMessage(mode === 'poke' ? 'Poked selected faces in the inspector. Apply to a visual to keep this edit.' : 'Reversed selected faces in the inspector. Apply to a visual to keep this edit.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not edit selected faces.'); }
+  };
+  const subdividePart = (smooth: boolean) => {
+    const target = loaded?.parts.find(item => item.id === part)?.mesh;
+    if (!loaded || !target?.parent) return;
+    try {
+      const edited = subdivideMesh(target, smooth);
+      installEdit(loaded.scene, target.parent, target, [edited]);
+      setLoaded({ ...loaded, parts: findRigidMeshParts(loaded.scene) }); setPart(edited.uuid); setSelection(new Set());
+      setMessage(`${smooth ? 'Smoothly' : 'Linearly'} subdivided the whole part in the inspector. Apply to a visual to keep this edit.`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not subdivide mesh.'); }
+  };
+  const stepHistory = (redo = false) => {
+    const history = historyRef.current;
+    if (!loaded || !history) return;
+    try {
+      const mesh = redo ? history.redo() : history.undo();
+      if (!mesh) return;
+      setCanUndo(history.canUndo); setCanRedo(history.canRedo); setHistoryLimited(false);
+      setLoaded({ ...loaded, parts: findRigidMeshParts(loaded.scene) }); setPart(mesh.uuid); setSelection(new Set());
+      setMessage(redo ? 'Last face edit redone.' : 'Last face edit undone.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not change edit history.'); }
+  };
+  const applyParts = async () => {
+    if (!loaded || !component || component.id !== activeId || !link) { setMessage('Choose a target link.'); return; }
+    const componentId = component.id, linkId = link, revision = useWorkspaceStore.getState().revision, operationGeneration = generation.current;
+    const target = component.robot.links[linkId];
+    const sources = target ? [{ visual: target.visual, index: -1 }, ...(target.visualBodies ?? []).map((visual, index) => ({ visual, index }))].filter(item => item.visual.type === GeometryType.MESH && item.visual.meshPath === path) : [];
+    if (sources.length !== 1) { setMessage('Choose a link with exactly one visual using the inspected GLB. This operation replaces that visual only.'); return; }
+    if (sources[0].visual.meshMaterialGroups?.length || sources[0].visual.submeshName) { setMessage('Visuals with custom face-material groups or submesh filters cannot be replaced safely.'); return; }
+    if (loaded.parts.length > 64) { setMessage('At most 64 parts can be applied at once.'); return; }
+    setBusy(true);
+    const registered: string[] = [];
+    try {
+      const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
+      const bytes: ArrayBuffer[] = [];
+      for (const item of loaded.parts) {
+        const result = await new GLTFExporter().parseAsync(isolateRigidPart(loaded.scene, item.mesh), { binary: true, onlyVisible: false });
+        if (!(result instanceof ArrayBuffer)) throw new Error('Could not export a mesh part.');
+        bytes.push(result);
+      }
+      const workspace = useWorkspaceStore.getState();
+      if (generation.current !== operationGeneration || workspace.revision !== revision || workspace.activeComponentId !== componentId || useAssetsStore.getState().assets[path] !== assets[path]) throw new Error('The project changed during export. Try again.');
+      const latest = workspace.workspace.components[componentId]?.robot.links[linkId];
+      if (!latest) throw new Error('Target link no longer exists.');
+      const visuals: UrdfVisual[] = bytes.map((buffer, index) => {
+        const filePath = `meshes/modeled/${crypto.randomUUID()}.glb`;
+        const url = URL.createObjectURL(new Blob([buffer], { type: 'model/gltf-binary' }));
+        useAssetsStore.getState().addAsset(filePath, url); registered.push(filePath);
+        return { ...structuredClone(sources[0].visual), name: loaded.parts[index].label, meshPath: filePath };
+      });
+      let patch: { visual?: UrdfVisual; visualBodies: UrdfVisual[] };
+      if (sources[0].index < 0) patch = { visual: visuals[0], visualBodies: [...visuals.slice(1), ...(latest.visualBodies ?? [])] };
+      else { const bodies = [...(latest.visualBodies ?? [])]; bodies.splice(sources[0].index, 1, ...visuals); patch = { visualBodies: bodies }; }
+      if (!workspace.updateLink({ type: 'link', componentId, entityId: linkId }, patch, { label: 'Apply modeled mesh parts' })) throw new Error('The target link is locked or could not be updated.');
+      setMessage(`Applied ${visuals.length} visual parts. The original asset is retained. Save the project to keep your changes.`);
+    } catch (error) { registered.forEach(file => useAssetsStore.getState().removeAsset(file)); setMessage(error instanceof Error ? error.message : 'Could not apply modeled parts.'); }
+    finally { setBusy(false); }
   };
   const pair = async () => {
     const selected = loaded?.parts.find(p => p.id === part);
@@ -113,18 +247,44 @@ export function RiggingPanel() {
   return <div className="origin-rig-wrap"><section className="origin-rig-panel" aria-label="Mesh pairing">
     <header><strong>Mesh pairing</strong><button type="button" aria-label="Close mesh pairing" onClick={close}>×</button></header>
     <p>Import a self-contained GLB through File first. Attach its rigid mesh parts to existing robot links; joints are edited in the structure tree.</p>
-    <label>GLB asset <select aria-label="GLB asset" value={path} onChange={e => {generation.current++;setPath(e.target.value);setLoaded(null);setPart('');setMessage('');setBusy(false);}}><option value="">Choose a GLB…</option>{paths.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
+    <label>GLB asset <select aria-label="GLB asset" disabled={busy} value={path} onChange={e => {generation.current++;clearUndo();setPath(e.target.value);setLoaded(null);setPart('');setMessage('');setBusy(false);}}><option value="">Choose a GLB…</option>{paths.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
     <button type="button" disabled={!path || busy} onClick={()=>void inspect()}>Inspect parts</button>
     {loaded && <>
-      <label>Rigid part <select aria-label="Rigid mesh part" value={part} onChange={e=>setPart(e.target.value)}>{loaded.parts.map((p,i)=><option key={p.id} value={p.id}>{p.label} · {i+1}</option>)}</select></label>
+      <label>Rigid part <select aria-label="Rigid mesh part" disabled={busy} value={part} onChange={e=>{setPart(e.target.value);setSelection(new Set());}}>{loaded.parts.map((p,i)=><option key={p.id} value={p.id}>{p.label} · {i+1}</option>)}</select></label>
+      <details open={modelOpen} onToggle={e => setModelOpen(e.currentTarget.open)}><summary>Face modeling</summary>
+        {modelOpen && loaded.parts.find(item => item.id === part) && <>
+          <p>Click to brush-select faces. Drag to orbit, scroll to zoom; Shift-click subtracts. The brush selects through the mesh. Connected mode limits it to the hit surface by shared edges, but does not test visibility.</p>
+          <FaceSelectionPreview scene={loaded.scene} mesh={loaded.parts.find(item => item.id === part)!.mesh} selected={selection} radius={Number(radius)} subtract={subtract} connected={connectedBrush}
+            onSelect={(faces, remove) => setSelection(previous => { const next = new Set(previous); faces.forEach(face => remove ? next.delete(face) : next.add(face)); return next; })} onError={setMessage} />
+          <label>Brush radius (scene units) <input aria-label="Face brush radius" type="number" min="0.00001" max="10" step="0.01" value={radius} onChange={e => setRadius(e.target.value)} /></label>
+          <label><input type="checkbox" checked={connectedBrush} onChange={e => setConnectedBrush(e.target.checked)} /> Connected brush (shared edges)</label>
+          <label><input type="checkbox" checked={subtract} onChange={e => setSubtract(e.target.checked)} /> Subtract from selection</label>
+          <p>{selection.size} faces selected</p>
+          <div className="origin-model-actions"><button type="button" onClick={() => resizeSelection(false)} disabled={!selection.size || busy}>Grow selection</button><button type="button" onClick={() => resizeSelection(true)} disabled={!selection.size || busy}>Shrink selection</button></div>
+          <div className="origin-model-actions"><button type="button" onClick={() => editSelectedTopology('poke')} disabled={!selection.size || busy}>Poke selected faces</button><button type="button" onClick={() => editSelectedTopology('reverse')} disabled={!selection.size || busy}>Reverse selected faces</button></div>
+          <p>Poke splits each selected triangle at its center. Reverse flips its winding; faces may disappear when viewed from the original side.</p>
+          <div className="origin-model-actions"><button type="button" onClick={() => subdividePart(false)} disabled={busy}>Subdivide whole part</button><button type="button" onClick={() => subdividePart(true)} disabled={busy}>Smooth subdivide whole part</button></div>
+          <p>Subdivision replaces every triangle with six. Smooth subdivision changes the shape; UV seams and disconnected vertices remain separate.</p>
+          <label>Extrusion distance (mesh-local units) <input aria-label="Extrusion distance" type="number" step="0.01" value={extrudeDistance} onChange={e => setExtrudeDistance(e.target.value)} /></label><button type="button" onClick={extrudeFaces} disabled={!selection.size || busy}>Extrude selected faces</button>
+          <p>Extrusion creates new geometry along the selected vertex normals. Side walls have collapsed UVs; seams remain disconnected.</p>
+          <label>Smoothing strength <input aria-label="Smoothing strength" type="number" min="0.01" max="1" step="0.05" value={smoothStrength} onChange={e => setSmoothStrength(e.target.value)} /></label><button type="button" onClick={smoothFaces} disabled={!selection.size || busy}>Smooth selected faces</button>
+          <p>Grow and shrink use shared vertex indices. Smoothing changes the shape, including shared vertices; UV seams and non-indexed triangles remain disconnected.</p>
+          <div className="origin-model-move">{(['x','y','z'] as const).map(axis => <label key={axis}>{axis.toUpperCase()} <input aria-label={`Move faces ${axis.toUpperCase()}`} type="number" step="0.01" value={move[axis]} onChange={e => setMove({...move, [axis]:e.target.value})} /></label>)}<button type="button" onClick={moveFaces} disabled={!selection.size || busy}>Move faces</button></div>
+          <p>Moves are in mesh-local units. Shared vertices also move neighboring faces; normals are recomputed.</p>
+          <div className="origin-model-actions"><button type="button" onClick={() => setSelection(new Set())} disabled={!selection.size}>Clear selection</button><button type="button" onClick={() => splitSelection()} disabled={!selection.size || busy}>Separate selected faces</button><button type="button" onClick={() => splitSelection(true)} disabled={!selection.size || busy}>Delete selected faces</button><button type="button" onClick={() => stepHistory()} disabled={!canUndo || busy}>Undo last edit</button><button type="button" onClick={() => stepHistory(true)} disabled={!canRedo || busy}>Redo last edit</button></div>
+          <p>Inspector history holds up to eight edits within a 256 MB geometry budget. Undo does not revert an already-applied robot visual.</p>{historyLimited && <p role="alert">This edit exceeded the history budget and cannot be undone in the inspector.</p>}
+        </>}
+      </details>
       <label>Cut axis (GLB scene) <select aria-label="Cut axis" value={cutAxis} onChange={e=>setCutAxis(e.target.value as 'x'|'y'|'z')}><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
       {bounds && <p>Approximate {cutAxis.toUpperCase()} range: {bounds.min[cutAxis].toFixed(4)} to {bounds.max[cutAxis].toFixed(4)} (GLB scene units).</p>}
       <label>Cut coordinate <input aria-label="Cut coordinate" type="number" step="any" value={cutOffset} onChange={e=>setCutOffset(e.target.value)}/></label>
       <button type="button" disabled={!part || busy || cutOffset.trim()===''} onClick={split}>Split selected part</button>
       <p>Plane cuts use GLB scene coordinates, before the up-axis conversion. Cut surfaces are open; textures and UVs are retained. Split repeatedly to isolate limbs.</p>
-      <label>Target link <select aria-label="Pair target link" value={link} onChange={e=>setLink(e.target.value)}><option value="">Choose a link…</option>{Object.values(component?.robot.links ?? {}).map(l=><option key={l.id} value={l.id}>{l.name || l.id}</option>)}</select></label>
+      <label>Target link <select aria-label="Pair target link" disabled={busy} value={link} onChange={e=>setLink(e.target.value)}><option value="">Choose a link…</option>{Object.values(component?.robot.links ?? {}).map(l=><option key={l.id} value={l.id}>{l.name || l.id}</option>)}</select></label>
       <label>GLB up axis <select aria-label="GLB up axis" value={upAxis} onChange={e=>setUpAxis(e.target.value as 'y'|'z')}><option value="y">Y up (standard glTF)</option><option value="z">Z up</option></select></label>
       <button type="button" disabled={!link || !part || busy} onClick={()=>void pair()}>Add part to link</button>
+      <button type="button" disabled={!link || !loaded.parts.length || busy} onClick={()=>void applyParts()}>Replace matching visual with edited parts</button>
+      <p>Replacement preserves the visual transform and keeps the original asset. New parts are visual only; assign them to layer groups after applying.</p>
       {loaded.animationCount > 0 && <p>Embedded GLB animations are not converted to robot joint keyframes.</p>}
 
     </>}

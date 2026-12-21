@@ -509,7 +509,7 @@
   },
   "src/shared/components/3d/robot/hooks/useHighlightManager.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 18
+      "count": 12
     }
   },
   "src/shared/components/3d/robot/hooks/useHoverDetection.ts": {
@@ -564,11 +564,6 @@
   "src/shared/components/3d/robot/utils/robotGeometryVisibilitySync.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 6
-    }
-  },
-  "src/shared/components/3d/robot/utils/robotGeometryVisibilitySync.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 5
     }
   },
   "src/shared/components/3d/robot/utils/robotLoaderJointPatch.ts": {

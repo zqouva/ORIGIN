@@ -327,3 +327,22 @@ test('syncRobotGeometryVisibility hides MJCF world visuals and collisions even w
   assert.equal(visualMesh.visible, false);
   assert.equal(collisionGroup.visible, false);
 });
+
+test('syncRobotGeometryVisibility independently hides visual bodies on the same link', () => {
+  const robot = new THREE.Group();
+  const link = new URDFLink(); link.name = 'base_link';
+  const first = new URDFVisual();
+  const second = new URDFVisual();
+  const a = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  const b = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  a.userData.isVisual = true; b.userData.isVisual = true;
+  first.add(a); second.add(b); link.add(first, second); robot.add(link);
+  const data = { ...DEFAULT_LINK, id: 'base_link', name: 'base_link', visual: { ...DEFAULT_LINK.visual, visible: false }, visualBodies: [{ ...DEFAULT_LINK.visual, visible: true }] };
+  syncRobotGeometryVisibility({ robot, robotLinks: { base_link: data }, sourceFormat: 'urdf', showVisual: true, showCollision: false });
+  assert.equal(first.visible, false); assert.equal(a.visible, false);
+  assert.equal(second.visible, true); assert.equal(b.visible, true);
+  data.visual.visible = true; data.visualBodies[0].visible = false;
+  syncRobotGeometryVisibility({ robot, robotLinks: { base_link: data }, sourceFormat: 'urdf', showVisual: true, showCollision: false });
+  assert.equal(first.visible, true); assert.equal(a.visible, true);
+  assert.equal(second.visible, false); assert.equal(b.visible, false);
+});
