@@ -19,17 +19,20 @@ export default function RoboticsLab({ robot, onClose, initialTab = 'contact' }: 
   const animationText = useAssetsStore(s => s.allFileContents[ANIMATION_PATH]);
   const codeText = useAssetsStore(s => s.allFileContents[EMBEDDED_CODE_PATH]);
   const [tab, setTab] = useState<LabTab>(initialTab);
+  const [unsavedCode, setUnsavedCode] = useState(false);
+  const confirmLeave = () => !unsavedCode || window.confirm('Some code projects are not attached or saved. Leave and discard those changes?');
+  const closeLab = () => { if (confirmLeave()) onClose(); };
   const boundary = useMemo(() => { try { return tab === 'boundary' ? analyzeTopology(robot.links, robot.joints) : null; } catch { return null; } }, [tab, robot]);
   const checks = useMemo(() => tab === 'design' ? checkRobotInputs(robot) : [], [tab, robot]);
   useEffect(() => {
-    const handle = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    const handle = (event: KeyboardEvent) => { if (event.key === 'Escape') { if (!unsavedCode || window.confirm('Some code projects are not attached or saved. Leave and discard those changes?')) onClose(); } };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [onClose]);
+  }, [onClose, unsavedCode]);
   return <div className="origin-lab-overlay">
     <section className={`origin-lab${tab === 'tools' ? ' origin-lab--tools' : ''}`} role="dialog" aria-modal="true" aria-labelledby="origin-lab-title">
-      <header className="origin-lab-head"><div><small>ORIGIN / RESEARCH</small><h2 id="origin-lab-title">Robotics lab</h2></div><button type="button" onClick={onClose} aria-label="Close robotics lab" autoFocus>×</button></header>
-      <LabTabs tab={tab} onChange={setTab} />
+      <header className="origin-lab-head"><div><small>ORIGIN / RESEARCH</small><h2 id="origin-lab-title">Robotics lab</h2></div><button type="button" onClick={closeLab} aria-label="Close robotics lab">×</button></header>
+      <LabTabs tab={tab} onChange={next => { if (next === tab) return; if (tab !== 'tools' || confirmLeave()) { setUnsavedCode(false); setTab(next); } }} />
       <div className="origin-lab-content">
         {tab === 'contact' && <RobotSimulator robot={robot} />}
         {tab === 'design' && <>
@@ -49,7 +52,7 @@ export default function RoboticsLab({ robot, onClose, initialTab = 'contact' }: 
         {tab === 'overview' && <><h3>{robot.name || 'Project'}</h3><div className="origin-overview-grid"><div><b>{Object.keys(robot.links).length}</b><span>Links</span></div><div><b>{Object.keys(robot.joints).length}</b><span>Joints</span></div><div><b>{readAnimation(animationText).frames.length}</b><span>Keyframes</span></div><div><b>{readEmbeddedCode(codeText)?.files.length ?? 0}</b><span>Code files</span></div></div><div className="origin-lab-actions"><button type="button" onClick={() => useWorkbenchStore.getState().open('animation')}>Animation</button><button type="button" onClick={() => useWorkbenchStore.getState().open('code')}>Code</button><button type="button" onClick={() => useWorkbenchStore.getState().open('simulation')}>Simulation</button></div></>}
         {tab === 'boundary' && <><h3>SUTURA boundary</h3><p>{boundary ? `${boundary.links} links · ${boundary.classes} classes · ${boundary.rounds} rounds` : 'No supported model'}</p><small>Topology only · not a physics or safety check.</small></>}
         {tab === 'tools' && <>
-          <CodeWorkspace robot={robot} />
+          <CodeWorkspace robot={robot} onDirtyChange={setUnsavedCode} />
         </>}
       </div>
     </section>

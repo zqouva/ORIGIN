@@ -22,7 +22,7 @@ try {
   await page.waitForSelector('.origin-code-tabs [role="tab"]');
   await page.evaluate(() => [...document.querySelectorAll('.origin-strand-tree button')].find(button => button.textContent.trim() === 'report.cpp').click());
   assert.equal(await page.$$eval('.origin-code-tabs [role="tab"]', tabs => tabs.length), 2);
-  await page.click('[aria-label="Close robotics lab"]');
+  await page.click('[aria-label="Close code workspace"]');
   await page.click('.origin-mobile-panels button:nth-child(2)');
   assert.equal(await page.$eval('.origin-mobile-panels button:nth-child(2)', button => button.getAttribute('aria-pressed')), 'true');
   assert.equal(await page.$eval('.origin-mobile-panels button:first-child', button => button.getAttribute('aria-pressed')), 'false');

@@ -35,7 +35,7 @@ try {
  await page.waitForFunction(()=>document.querySelector('.origin-code-editor header')?.textContent.includes('motion.py'));
  await page.focus('.monaco-editor [role="textbox"]'); await page.keyboard.down('Control'); await page.keyboard.press('Home'); await page.keyboard.up('Control'); await page.keyboard.type('# revisit\n');
  await page.waitForFunction(async()=>{const t=(await import('/src/store/assetsStore.ts')).useAssetsStore.getState().allFileContents['origin/code.origincode'];return t && JSON.parse(t).files.find(f=>f.path==='motion.py')?.content.startsWith('# revisit\n# smoke edit');},{timeout:30000});
- await page.click('button[aria-label="Close robotics lab"]');
+ await page.click('button[aria-label="Close code workspace"]');
  await tool('Simulation'); await page.waitForSelector('select[aria-label="Simulation scenario"]');
  assert.equal(await page.$eval('select[aria-label="Simulation scenario"]',e=>e.value),'ground');
  await page.screenshot({path:'/tmp/origin-sim-setup.png'});

@@ -43,3 +43,61 @@ export function validateCodeProject(value: unknown): CodeProject {
   return { format: 'origincode', version: 1, language: project.language!, entry: project.entry, files, buildSources: [...project.buildSources], includeDirs: [...includeDirs], ...(project.pythonWat ? { pythonWat: project.pythonWat } : {}) };
 }
 export function isTranslationUnit(path: string): boolean { return /\.(c|cc|cpp|cxx)$/.test(path); }
+
+/** Rename only workspace metadata. Source imports/includes must be updated by the author. */
+export function renameProjectFile(project: CodeProject, from: string, to: string): CodeProject {
+  const current = validateCodeProject(project);
+  if (!current.files.some(file => file.path === from)) throw new Error('The selected file no longer exists.');
+  const mapPath = (path: string) => path === from ? to : path;
+  return validateCodeProject({
+    ...current,
+    entry: mapPath(current.entry),
+    files: current.files.map(file => ({ ...file, path: mapPath(file.path) })),
+    buildSources: current.buildSources.map(mapPath),
+    ...(current.pythonWat ? { pythonWat: mapPath(current.pythonWat) } : {}),
+  });
+}
+
+export type ProjectSearchResult = { path: string; line: number; column: number; preview: string };
+/** Bounded literal search; no user-supplied regular expressions. */
+export function searchProjectFiles(files: readonly CodeFile[], query: string, caseSensitive = false, limit = 200): { results: ProjectSearchResult[]; truncated: boolean } {
+  const results: ProjectSearchResult[] = [];
+  if (!query || limit < 1) return { results, truncated: false };
+  const needle = caseSensitive ? query : query.toLowerCase();
+  for (const file of files) {
+    const lines = file.content.split('\n');
+    for (let line = 0; line < lines.length; line++) {
+      const haystack = caseSensitive ? lines[line] : lines[line].toLowerCase();
+      let offset = 0, position: number;
+      while ((position = haystack.indexOf(needle, offset)) !== -1) {
+        if (results.length >= limit) return { results, truncated: true };
+        results.push({ path: file.path, line: line + 1, column: position + 1, preview: lines[line].trim().slice(0, 180) });
+        offset = position + Math.max(needle.length, 1);
+      }
+    }
+  }
+  return { results, truncated: false };
+}
+
+/** Replace literal matches transactionally with bounded work and source-size checks. */
+export function replaceProjectText(project: CodeProject, query: string, replacement: string, caseSensitive = false): { project: CodeProject; count: number } {
+  const current = validateCodeProject(project);
+  if (!query || query.length > 200 || replacement.length > 10000) throw new Error('Enter a search term of up to 200 characters and a replacement of up to 10,000 characters.');
+  const expression = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi');
+  const replacementBytes = encoder.encode(replacement).byteLength;
+  let totalBytes = 0, count = 0;
+  const files = current.files.map(file => {
+    const originalBytes = encoder.encode(file.content).byteLength;
+    let fileBytes = originalBytes, localCount = 0;
+    for (const match of file.content.matchAll(expression)) {
+      if (++count > 10000) throw new Error('Too many matches to replace at once (maximum 10,000).');
+      localCount++;
+      fileBytes += replacementBytes - encoder.encode(match[0]).byteLength;
+      if (fileBytes > FILE_BYTE_LIMIT) throw new Error(`Replacement would make ${file.path} larger than 1 MiB.`);
+    }
+    totalBytes += fileBytes;
+    if (totalBytes > PROJECT_BYTE_LIMIT) throw new Error('Replacement would exceed the project size limit.');
+    return localCount ? { ...file, content: file.content.replace(expression, () => replacement) } : file;
+  });
+  return { project: validateCodeProject({ ...current, files }), count };
+}

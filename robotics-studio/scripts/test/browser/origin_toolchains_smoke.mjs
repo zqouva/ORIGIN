@@ -14,7 +14,7 @@ const downloadDir = await mkdtemp(path.join(tmpdir(), 'origin-project-'));
 const browser = await puppeteer.launch({ headless: true, executablePath, args });
 try {
   const page = await browser.newPage(); const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => errors.push(error.message)); page.on('dialog', dialog => dialog.accept());
   await page.setViewport({ width: 1360, height: 900 });
   const session = await page.createCDPSession(); await session.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir });
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });

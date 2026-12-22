@@ -29,3 +29,40 @@ test('preserves and validates selected Python WebAssembly module', () => {
   assert.throws(() => validateCodeProject({ ...project, pythonWat: 'main.py' }), /WAT/);
   assert.throws(() => validateCodeProject({ ...project, language: 'rust' }), /WAT/);
 });
+
+test('rename updates entry and build references without changing source text', async () => {
+  const { renameProjectFile } = await import('./codeProject');
+  const renamed = renameProjectFile(sample, 'src/main.cpp', 'src/app.cpp');
+  assert.equal(renamed.entry, 'src/app.cpp');
+  assert.deepEqual(renamed.buildSources, ['src/app.cpp']);
+  assert.equal(renamed.files[0].content, sample.files[0].content);
+  assert.equal(sample.entry, 'src/main.cpp');
+  assert.throws(() => renameProjectFile(sample, 'src/main.cpp', 'src/util.h'), /Duplicate/);
+  assert.throws(() => renameProjectFile(sample, 'missing', 'x'), /no longer exists/);
+  assert.throws(() => renameProjectFile(sample, 'src/util.h', '../invalid'), /invalid path/);
+  const python: CodeProject = {format:'origincode', version:1, language:'python', entry:'main.py', buildSources:[], pythonWat:'old.wat', files:[{path:'main.py',content:''},{path:'old.wat',content:'(module)'}]};
+  assert.equal(renameProjectFile(python, 'old.wat', 'new.wat').pythonWat, 'new.wat');
+  assert.throws(() => renameProjectFile(python, 'old.wat', 'new.txt'), /WAT/);
+});
+
+test('project search finds bounded literal occurrences with file and line positions', async () => {
+  const { searchProjectFiles } = await import('./codeProject');
+  const files = [{path:'a.cpp',content:'Cat cat\n[.*] cat'}, {path:'b.cpp',content:'CAT'}];
+  assert.deepEqual(searchProjectFiles(files, 'cat', false, 2), {results:[{path:'a.cpp',line:1,column:1,preview:'Cat cat'},{path:'a.cpp',line:1,column:5,preview:'Cat cat'}],truncated:true});
+  assert.equal(searchProjectFiles(files, 'CAT', true).results.length, 1);
+  assert.equal(searchProjectFiles(files, '[.*]').results[0].line, 2);
+  assert.deepEqual(searchProjectFiles(files, ''), {results:[],truncated:false});
+});
+
+test('replace all treats search and replacement as literal text and is atomic', async () => {
+  const { replaceProjectText } = await import('./codeProject');
+  const input: CodeProject = {...sample, files:[{path:'src/main.cpp',content:'cat CAT [.*] cat'}, sample.files[1]]};
+  const replaced = replaceProjectText(input, 'cat', '$&', false);
+  assert.equal(replaced.count, 3);
+  assert.equal(replaced.project.files[0].content, '$& $& [.*] $&');
+  assert.equal(input.files[0].content, 'cat CAT [.*] cat');
+  assert.equal(replaceProjectText(input, '[.*]', 'x').project.files[0].content, 'cat CAT x cat');
+  assert.equal(replaceProjectText(input, 'cat', '', true).count, 2);
+  assert.throws(() => replaceProjectText(input, '', 'x'), /search term/);
+  assert.throws(() => replaceProjectText({...input, files:[{path:'src/main.cpp',content:'a'.repeat(10001)}, sample.files[1]]}, 'a', 'b'), /Too many/);
+});

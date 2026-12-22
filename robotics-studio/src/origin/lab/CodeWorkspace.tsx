@@ -2,7 +2,7 @@
 // @description: multi-file browser programming workspace
 // @purpose: edit, save, compile and run trusted language projects locally
 // @timestamp: 2026-12-06
-import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { RobotData } from '@/types';
 import { StrandTree } from './StrandTree';
 const LiveEditor = lazy(() => import('./LiveEditor'));
@@ -11,7 +11,7 @@ import { downloadFile } from './sourceFiles';
 import { executeRustPlayground, listRustCrates, rustCExample } from './rustPlayground';
 import { useAssetsStore } from '@/store/assetsStore';
 import { EMBEDDED_CODE_PATH, readEmbeddedCode } from './embeddedCode';
-import { FILE_BYTE_LIMIT, PROJECT_BYTE_LIMIT, PROJECT_FILE_LIMIT, isSupportedProjectTextFile, isTranslationUnit, validateCodeProject, type CodeFile, type CodeLanguage, type CodeProject } from './codeProject';
+import { FILE_BYTE_LIMIT, PROJECT_BYTE_LIMIT, PROJECT_FILE_LIMIT, isSupportedProjectTextFile, isTranslationUnit, renameProjectFile, replaceProjectText, searchProjectFiles, validateCodeProject, type CodeFile, type CodeLanguage, type CodeProject } from './codeProject';
 
 const makeProject = (language: CodeLanguage, entry: string, files: CodeFile[], buildSources: string[] = []): CodeProject => ({ format: 'origincode', version: 1, language, entry, files, buildSources });
 const defaults: Record<CodeLanguage, CodeProject> = {
@@ -38,7 +38,7 @@ const mixedCppExample = makeProject('cpp', 'main.cpp', [
 type Reply = { type: string; value?: number; loaded?: number; total?: number; message?: string; line?: string; output?: string; errors?: string[]; exitCode?: number | null; stdout?: string; stderr?: string; trap?: string | null; buffer?: ArrayBuffer; binary?: ArrayBuffer | null };
 const outputLimit = 32000;
 
-export default function CodeWorkspace({ robot }: { robot: RobotData }) {
+export default function CodeWorkspace({ robot, onDirtyChange }: { robot: RobotData; onDirtyChange?: (dirty: boolean) => void }) {
   const [plainEditor, setPlainEditor] = useState(typeof Worker === 'undefined');
   const embeddedText = useAssetsStore((state) => state.allFileContents[EMBEDDED_CODE_PATH]);
   const [initialEmbedded] = useState(() => readEmbeddedCode(embeddedText));
@@ -47,6 +47,13 @@ export default function CodeWorkspace({ robot }: { robot: RobotData }) {
   const [language, setLanguage] = useState<CodeLanguage>(initialEmbedded?.language ?? 'cpp');
   const [projects, setProjects] = useState(() => initialEmbedded ? { ...defaults, [initialEmbedded.language]: initialEmbedded } : defaults), [active, setActive] = useState(initialEmbedded?.entry ?? defaults.cpp.entry);
   const [newPath, setNewPath] = useState(''), [includeText, setIncludeText] = useState((initialEmbedded?.includeDirs ?? []).join('\n')), [input, setInput] = useState(''), [output, setOutput] = useState('');
+  const [sidebar, setSidebar] = useState<'files' | 'search'>('files');
+  const [search, setSearch] = useState(''), [matchCase, setMatchCase] = useState(false), [replacement, setReplacement] = useState('');
+  const [jump, setJump] = useState<{path:string; line:number; column:number; id:number} | undefined>();
+  const jumpCounter = useRef(0);
+  const [dirtyLanguages, setDirtyLanguages] = useState<Set<CodeLanguage>>(() => new Set());
+  useEffect(() => { onDirtyChange?.(dirtyLanguages.size > 0); }, [dirtyLanguages, onDirtyChange]);
+  const plainRef = useRef<HTMLTextAreaElement>(null);
   const [rustBackend, setRustBackend] = useState<'local' | 'playground'>('local');
   const [rustChannel, setRustChannel] = useState<'stable' | 'beta' | 'nightly'>('stable');
   const [rustMode, setRustMode] = useState<'debug' | 'release'>('debug');
@@ -56,6 +63,8 @@ export default function CodeWorkspace({ robot }: { robot: RobotData }) {
   const [running, setRunning] = useState(false), [binary, setBinary] = useState<ArrayBuffer | null>(null);
   const worker = useRef<Worker | null>(null), timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const project = projects[language], file = project.files.find((item) => item.path === active) ?? project.files[0];
+  const searchResults = useMemo(() => searchProjectFiles(project.files, search, matchCase), [project.files, search, matchCase]);
+  useEffect(() => { if (!jump || jump.path !== file.path || !plainRef.current || !plainEditor) return; const lines = plainRef.current.value.split('\n'); const start = lines.slice(0, jump.line - 1).reduce((length, line) => length + line.length + 1, 0) + jump.column - 1; plainRef.current.focus(); plainRef.current.setSelectionRange(start, start); }, [jump, plainEditor, file.path]);
   const [openFiles, setOpenFiles] = useState<string[]>([active]);
   useEffect(() => { setOpenFiles(current => { const valid = current.filter(path => project.files.some(item => item.path === path)); return valid.includes(file.path) ? valid : [...valid, file.path]; }); }, [file.path, project.files]);
   const dispose = () => { remote.current?.abort(); remote.current = null; worker.current?.terminate(); worker.current = null; if (timer.current) clearTimeout(timer.current); timer.current = null; };
@@ -67,11 +76,12 @@ export default function CodeWorkspace({ robot }: { robot: RobotData }) {
     lastEmbeddedText.current = embeddedText;
     const incoming = readEmbeddedCode(embeddedText);
     setAttachedLanguage(incoming?.language ?? null);
+    setDirtyLanguages(new Set());
     if (!incoming) { setProjects(defaults); setLanguage('cpp'); setActive(defaults.cpp.entry); setIncludeText(''); setBinary(null); setOutput(''); return; }
     setProjects((current) => ({ ...current, [incoming.language]: incoming })); setLanguage(incoming.language); setActive(incoming.entry); setIncludeText((incoming.includeDirs ?? []).join('\n')); setBinary(null); setOutput('Loaded code from robot project.');
   }, [embeddedText]);
-  const update = (next: CodeProject) => { try { const valid = validateCodeProject(next); setProjects((current) => ({ ...current, [language]: valid })); if (language === attachedLanguage) writeEmbedded(valid); setBinary(null); return true; } catch (error) { setOutput(error instanceof Error ? error.message : 'Invalid project.'); return false; } };
-  const attach = () => { if (embeddedText && attachedLanguage !== language && !window.confirm('Replace the code attached to this robot project?')) return; const checked = validateCodeProject(project); writeEmbedded(checked); setAttachedLanguage(language); setOutput('Code attached. Save the robot project to keep your changes.'); };
+  const update = (next: CodeProject) => { try { const valid = validateCodeProject(next); setProjects((current) => ({ ...current, [language]: valid })); if (language === attachedLanguage) writeEmbedded(valid); else setDirtyLanguages(current => new Set(current).add(language)); setBinary(null); return true; } catch (error) { setOutput(error instanceof Error ? error.message : 'Invalid project.'); return false; } };
+  const attach = () => { if (embeddedText && attachedLanguage !== language && !window.confirm('Replace the code attached to this robot project?')) return; const checked = validateCodeProject(project); writeEmbedded(checked); setAttachedLanguage(language); setDirtyLanguages(current => { const next = new Set(current); next.delete(language); return next; }); setOutput('Code attached. Save the robot project to keep your changes.'); };
   const changeLanguage = (next: CodeLanguage) => { setOpenFiles([projects[next].entry]); setLanguage(next); setActive(projects[next].entry); setIncludeText((projects[next].includeDirs ?? []).join('\n')); setOutput(''); setBinary(null); };
   const append = (text: string) => setOutput((current) => (current + '\n' + text).slice(-outputLimit));
   const start = (buildOnly = false) => {
@@ -127,8 +137,25 @@ export default function CodeWorkspace({ robot }: { robot: RobotData }) {
     void listRustCrates(controller.signal).then((crates) => { if (remote.current === controller) { setOutput(`Available Playground crates (${crates.length}; list may be truncated):\n${crates.join('\n')}`.slice(0, outputLimit)); stop(); } }).catch((error: unknown) => { if (remote.current === controller) { setOutput(error instanceof Error ? error.message : 'Could not load crates.'); stop(); } });
   };
   const addFile = () => { const path = newPath.trim(); const files = [...project.files, { path, content: '' }]; if (update({ ...project, files, buildSources: isTranslationUnit(path) ? [...project.buildSources, path] : project.buildSources })) { setActive(path); setNewPath(''); } };
+  const replaceAll = () => {
+    try {
+      const result = replaceProjectText(project, search, replacement, matchCase);
+      if (!result.count) { setOutput('No matches to replace.'); return; }
+      if (!window.confirm(`Replace ${result.count} matches across this project? This cannot be undone.`)) return;
+      if (update(result.project)) setOutput(`Replaced ${result.count} matches across the project.`);
+    } catch (error) { setOutput(error instanceof Error ? error.message : 'Could not replace text.'); }
+  };
+  const renameFile = () => {
+    const next = window.prompt('New file path (source imports are not rewritten)', file.path)?.trim();
+    if (!next || next === file.path) return;
+    try {
+      const renamed = renameProjectFile(project, file.path, next);
+      if (update(renamed)) { setOpenFiles(current => current.map(path => path === file.path ? next : path)); setActive(next); setOutput('File renamed. Update any imports or includes that refer to its old name.'); }
+    } catch (error) { setOutput(error instanceof Error ? error.message : 'Could not rename file.'); }
+  };
   const removeFile = () => {
     if (project.files.length === 1 || file.path === project.entry || file.path === project.pythonWat) { setOutput('Keep at least one file; change the entry or Python WAT module before removing it.'); return; }
+    if (!window.confirm(`Remove ${file.path}? This cannot be undone.`)) return;
     const files = project.files.filter((item) => item.path !== file.path);
     if (update({ ...project, files, buildSources: project.buildSources.filter((item) => item !== file.path) })) setActive(files[0].path);
   };
@@ -157,11 +184,26 @@ export default function CodeWorkspace({ robot }: { robot: RobotData }) {
     try {
       if (file.size > 50 * 1024 * 1024) throw new Error('Project archive exceeds 50 MiB.');
       const incoming = validateCodeProject(JSON.parse(await file.text()));
-      setProjects((current) => ({ ...current, [incoming.language]: incoming })); setLanguage(incoming.language); setActive(incoming.entry); setIncludeText((incoming.includeDirs ?? []).join('\n')); if (incoming.language === attachedLanguage) writeEmbedded(incoming); setBinary(null); setOutput('Project opened.');
+      if ((dirtyLanguages.has(incoming.language) || attachedLanguage === incoming.language) && !window.confirm(`Replace the ${incoming.language} project with this file? This cannot be undone.`)) return;
+      setProjects((current) => ({ ...current, [incoming.language]: incoming })); setLanguage(incoming.language); setActive(incoming.entry); setIncludeText((incoming.includeDirs ?? []).join('\n')); if (incoming.language === attachedLanguage) writeEmbedded(incoming); else setDirtyLanguages(current => new Set(current).add(incoming.language)); setBinary(null); setOutput('Project opened.');
     } catch (error) { setOutput(error instanceof Error ? error.message : 'Could not open project.'); }
   };
-  return <section className="origin-code-workspace">
+  return <section className="origin-code-workspace" onKeyDownCapture={event => {
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'f') {
+      event.preventDefault(); event.stopPropagation(); setSidebar('search');
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[aria-label="Search project files"]')?.focus());
+    } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 's') {
+      event.preventDefault(); event.stopPropagation(); if (!running) attach();
+    }
+  }}>
     <div className="origin-code-heading"><div><h4>Browser coding workspace</h4><p>{language === attachedLanguage ? 'Attached to the robot project · save the robot project to keep edits' : 'Multi-file projects · not attached to this robot project'}</p></div><span className="origin-code-status">{running ? "Running" : "Ready"}</span></div>
+    <div className="origin-code-layout">
+      <aside className="origin-ide-sidebar"><nav aria-label="Code workspace views"><button type="button" aria-pressed={sidebar === 'files'} onClick={() => setSidebar('files')}>Files</button><button type="button" aria-pressed={sidebar === 'search'} onClick={() => setSidebar('search')}>Search</button></nav>
+        {sidebar === 'files' ? <StrandTree robot={robot} files={project.files} active={file.path} onSelect={setActive} /> : <div className="origin-code-search"><label>Search files<input aria-label="Search project files" value={search} maxLength={200} onChange={event => setSearch(event.target.value)} /></label><label><input type="checkbox" checked={matchCase} onChange={event => setMatchCase(event.target.checked)} /> Match case</label><label>Replace with<input aria-label="Replace project text" value={replacement} maxLength={10000} disabled={running} onChange={event => setReplacement(event.target.value)} /></label><button type="button" disabled={!search || running} onClick={replaceAll}>Replace all</button><small>{search ? `${searchResults.results.length}${searchResults.truncated ? '+' : ''} results` : 'Search this project'}</small><ul>{searchResults.results.map(result => <li key={`${result.path}:${result.line}:${result.column}`}><button type="button" onClick={() => { setActive(result.path); setJump({ path: result.path, line: result.line, column: result.column, id: ++jumpCounter.current }); }}><b>{result.path}:{result.line}</b><span>{result.preview}</span></button></li>)}</ul></div>}</aside>
+      <div className="origin-code-editor"><div className="origin-code-tabs" role="tablist" aria-label="Open source files">{openFiles.filter(path => project.files.some(item => item.path === path)).map(path => <div key={path} className={file.path === path ? 'active' : ''}><button type="button" role="tab" aria-selected={file.path === path} onClick={() => setActive(path)} title={path}>{path.split('/').at(-1)}</button><button type="button" aria-label={`Close ${path}`} onClick={() => { const remaining = openFiles.filter(item => item !== path && project.files.some(candidate => candidate.path === item)); if (file.path === path && remaining.length) setActive(remaining[remaining.length - 1]); if (file.path !== path || remaining.length) setOpenFiles(remaining); }}>×</button></div>)}</div><header><strong>{file.path}</strong><button type="button" onClick={() => setPlainEditor(!plainEditor)}>{plainEditor ? 'Rich editor' : 'Plain editor'}</button></header>
+        {plainEditor ? <textarea ref={plainRef} aria-label="Source code" disabled={running} value={file.content} onChange={event => update({ ...project, files: project.files.map(item => item.path === file.path ? {...item, content: event.target.value} : item) })} /> : <Suspense fallback={<div>Loading editor…</div>}><LiveEditor path={`${language}/${file.path}`} jump={jump?.path === file.path ? jump : undefined} value={file.content} disabled={running} onChange={content => update({ ...project, files: project.files.map(item => item.path === file.path ? {...item, content} : item) })} /></Suspense>}
+      </div>
+    </div>
     <p className="origin-code-notice">Run trusted code only. No hardware connection.</p>
     <label>Language <select aria-label="Programming language" value={language} disabled={running} onChange={(event) => changeLanguage(event.target.value as CodeLanguage)}><option value="cpp">C++20</option><option value="c">C17</option><option value="python">Python</option><option value="rust">Rust</option><option value="wat">WebAssembly text</option></select></label>
     {language === 'rust' && rustBackend === 'playground' && <p className="origin-code-notice">Your project is sent to Rust Playground. Don’t send private code.</p>}
@@ -171,12 +213,6 @@ export default function CodeWorkspace({ robot }: { robot: RobotData }) {
     {language === 'rust' && <><label>Rust execution <select aria-label="Rust execution" value={rustBackend} disabled={running} onChange={(event) => setRustBackend(event.target.value as 'local' | 'playground')}><option value="local">Local browser (Miri)</option><option value="playground">Remote Rust Playground (native + curated crates)</option></select></label>{rustBackend === 'playground' && <><label>Channel <select aria-label="Rust channel" value={rustChannel} disabled={running} onChange={(event) => setRustChannel(event.target.value as typeof rustChannel)}><option value="stable">Stable</option><option value="beta">Beta</option><option value="nightly">Nightly</option></select></label><label>Mode <select aria-label="Rust build mode" value={rustMode} disabled={running} onChange={(event) => setRustMode(event.target.value as typeof rustMode)}><option value="debug">Debug</option><option value="release">Release</option></select></label><label>Edition <select aria-label="Rust edition" value={rustEdition} disabled={running} onChange={(event) => setRustEdition(event.target.value as typeof rustEdition)}><option value="2021">2021</option><option value="2024">2024</option></select></label><label><input type="checkbox" checked={rustTests} disabled={running} onChange={(event) => setRustTests(event.target.checked)} /> Run tests</label><button type="button" disabled={running} onClick={showCrates}>List available crates</button><button type="button" disabled={running} onClick={() => { if (window.confirm('Replace the current Rust project with the example?') && update(rustCExample)) { setActive(rustCExample.entry); setOutput('Loaded Rust + C + serde_json example; run remotely to compile.'); } }}>Load Rust + C example (replaces project)</button></>}</>}
     {language === 'python' && <details className="origin-runtime-details"><summary>Python + WAT</summary><label>Optional WAT module for Python <select aria-label="Python WAT module" value={project.pythonWat ?? ''} disabled={running} onChange={(event) => update({ ...project, pythonWat: event.target.value || undefined })}><option value="">None</option>{project.files.filter((item) => item.path.endsWith('.wat')).map((item) => <option key={item.path}>{item.path}</option>)}</select></label><button type="button" disabled={running} onClick={() => { if (window.confirm('Replace the current Python project with the example?') && update(pythonWatExample)) { setActive(pythonWatExample.entry); setOutput('Loaded Python + WAT example.'); } }}>Load Python + WAT example (replaces project)</button></details>}
     <div className="origin-lab-actions"><button type="button" disabled={running} onClick={() => start()}>{language === 'rust' && rustBackend === 'playground' ? 'Send & run on Rust Playground' : 'Run project'}</button>{(language === 'wat' || language === 'cpp' || language === 'c') && <button type="button" disabled={running} onClick={() => start(true)}>Build &amp; download .wasm</button>}<button type="button" disabled={!running} onClick={() => { stop(); setOutput('Stopped.'); }}>Stop</button>{binary && <button type="button" onClick={() => downloadFile(binary, 'program.wasm', 'application/wasm')}>Download last build</button>}<button type="button" disabled={running} onClick={attach}>{language === attachedLanguage ? 'Update attached code' : 'Attach code to robot project'}</button><button type="button" onClick={() => downloadFile(JSON.stringify(project, null, 2), 'project.origincode', 'application/json')}>Save code project</button><label>Open code project <input type="file" aria-label="Open code project" accept=".origincode,application/json" disabled={running} onChange={(event) => void openProject(event)} /></label></div>
-    <div className="origin-code-layout">
-      <StrandTree robot={robot} files={project.files} active={file.path} onSelect={setActive} />
-      <div className="origin-code-editor"><div className="origin-code-tabs" role="tablist" aria-label="Open source files">{openFiles.filter(path => project.files.some(item => item.path === path)).map(path => <div key={path} className={file.path === path ? 'active' : ''}><button type="button" role="tab" aria-selected={file.path === path} onClick={() => setActive(path)} title={path}>{path.split('/').at(-1)}</button><button type="button" aria-label={`Close ${path}`} onClick={() => { const remaining = openFiles.filter(item => item !== path && project.files.some(candidate => candidate.path === item)); if (file.path === path && remaining.length) setActive(remaining[remaining.length - 1]); if (file.path !== path || remaining.length) setOpenFiles(remaining); }}>×</button></div>)}</div><header><strong>{file.path}</strong><button type="button" onClick={() => setPlainEditor(!plainEditor)}>{plainEditor ? 'Rich editor' : 'Plain editor'}</button></header>
-        {plainEditor ? <textarea aria-label="Source code" disabled={running} value={file.content} onChange={event => update({ ...project, files: project.files.map(item => item.path === file.path ? {...item, content: event.target.value} : item) })} /> : <Suspense fallback={<div>Loading editor…</div>}><LiveEditor path={`${language}/${file.path}`} value={file.content} disabled={running} onChange={content => update({ ...project, files: project.files.map(item => item.path === file.path ? {...item, content} : item) })} /></Suspense>}
-      </div>
-    </div>
     <label className="origin-code-file-select">Project file <select aria-label="Project file" value={file.path} disabled={running} onChange={(event) => setActive(event.target.value)}>{project.files.map((item) => <option key={item.path}>{item.path}</option>)}</select></label>
 
     <details className="origin-runtime-details origin-build-details"><summary>Build settings</summary>
@@ -188,9 +224,9 @@ export default function CodeWorkspace({ robot }: { robot: RobotData }) {
     {language === 'cpp' && <button type="button" disabled={running} onClick={() => { if (window.confirm('Replace the current C++ project with the example?') && update(mixedCppExample)) { setActive(mixedCppExample.entry); setIncludeText(''); setOutput('Loaded C++ + C example.'); } }}>Load C++ + C example (replaces project)</button>}
     {language === 'cpp' && <p>The starter includes Unitree SDK2’s unmodified CRC header as a local offline data example. The SDK’s native DDS libraries, networking and robot controls do not run here.</p>}
     </details>}
-    <div className="origin-lab-actions"><label>New path <input aria-label="New file path" value={newPath} disabled={running} onChange={(event) => setNewPath(event.target.value)} placeholder="src/helper.cpp" /></label><button type="button" disabled={running} onClick={addFile}>Add file</button><button type="button" disabled={running} onClick={removeFile}>Remove file</button><label>Import files <input aria-label="Import source files" type="file" multiple disabled={running} onChange={(event) => void importSources(event)} /></label><label>Import folder <input aria-label="Import source folder" type="file" multiple {...{ webkitdirectory: "" }} disabled={running} onChange={(event) => void importSources(event)} /></label></div>
+    <div className="origin-lab-actions"><label>New path <input aria-label="New file path" value={newPath} disabled={running} onChange={(event) => setNewPath(event.target.value)} placeholder="src/helper.cpp" /></label><button type="button" disabled={running} onClick={addFile}>Add file</button><button type="button" disabled={running} onClick={renameFile}>Rename file</button><button type="button" disabled={running} onClick={removeFile}>Remove file</button><label>Import files <input aria-label="Import source files" type="file" multiple disabled={running} onChange={(event) => void importSources(event)} /></label><label>Import folder <input aria-label="Import source folder" type="file" multiple {...{ webkitdirectory: "" }} disabled={running} onChange={(event) => void importSources(event)} /></label></div>
     {language !== 'wat' && <label>Standard input<textarea aria-label="Standard input" rows={2} disabled={running} value={input} maxLength={8000} onChange={(event) => setInput(event.target.value)} style={{ width: '100%', fontFamily: 'monospace' }} /></label>}
-    <p className="origin-code-footnote">{language === attachedLanguage ? 'Save the robot project to keep code edits.' : 'Save or attach your code before closing.'} · 1,200 files / 8 MiB maximum</p>
+    <p className="origin-code-footnote">Ctrl/Cmd+Shift+F searches files · Ctrl/Cmd+S attaches code (export the robot project to save it) · {language === attachedLanguage ? 'Save the robot project to keep code edits.' : 'Save or attach your code before closing.'} · 1,200 files / 8 MiB maximum</p>
     <pre aria-live="polite" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{output}</pre>
   </section>;
 }
