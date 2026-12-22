@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GlassScene, GlassSurface } from '@moerat/liquid-glass/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RobotData, RobotFile } from '@/types';
 import type { ViewerJointMotionStateValue } from '@/shared/components/3d/robot/types';
 import { useAssetsStore } from '@/store/assetsStore';
@@ -9,10 +10,8 @@ import type { Curve } from './blenderEasing';
 import blenderLicense from '../../../third_party/blender-easing/LICENSE?raw';
 import { useWorkbenchStore } from '../workbench/workbenchStore';
 import { buildMotion, defaultProfile, ROLES, type MotionProfile, type Role } from './procedural';
-import { analyzeTopology } from '../sutura/robotBoundary';
 
 export function AnimationPanel({ robot, motion, document }: { robot: RobotData; motion: Record<string, ViewerJointMotionStateValue>; document: RobotFile | null }) {
-  const boundary = useMemo(() => { try { return analyzeTopology(robot.links, robot.joints); } catch { return null; } }, [robot.links, robot.joints]);
   const stored = useAssetsStore(s => s.allFileContents[ANIMATION_PATH]);
   const [animation, setAnimation] = useState(() => readAnimation(stored));
   const open = useWorkbenchStore(s => s.tool === 'animation');
@@ -113,11 +112,11 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
   const selectedFrame = animation.frames.find(frame => frame.time === selected);
   const hasSelectedChannel = !!(selectedFrame && selectedJoint && Object.hasOwn(selectedFrame.pose, selectedJoint));
   return <div className="origin-animation-container">
-    {open && <section className="origin-animation-panel" aria-label="Animation editor">
+    {open && <GlassScene className="origin-animation-glass-scene" appearance="dark"><GlassSurface as="section" radius={18} floating className="origin-animation-panel origin-animation-glass" aria-label="Animation editor">
       <header><strong>Animation</strong><button type="button" aria-label="Close animation" onClick={() => { stop(); close(); }}>×</button></header>
       <details className="origin-motion-rig"><summary>Motion generator</summary>
         <div className="origin-animation-row"><label>Pattern <select aria-label="Motion pattern" value={profile.pattern} onChange={e => setProfile({ ...profile, pattern: e.target.value as MotionProfile['pattern'] })}><option value="stride">Stride</option><option value="wave">Wave</option><option value="breathe">Idle</option></select></label><label>Intensity <input aria-label="Motion intensity" type="number" min="0" max="2" step="0.05" value={profile.amplitude} onChange={e => setProfile({...profile, amplitude: Number(e.target.value)})}/></label><label>Seconds <input aria-label="Motion duration" type="number" min="0.2" max="60" step="0.1" value={profile.duration} onChange={e => setProfile({...profile, duration: Number(e.target.value)})}/></label></div>
-        <details><summary>Map motion channels</summary><div className="origin-motion-grid">{ROLES.map((role: Role) => <label key={role}>{({leftLeg:'Left leg',rightLeg:'Right leg',leftArm:'Left arm',rightArm:'Right arm'})[role]} <select aria-label={`Map ${role}`} value={profile.rig[role]} onChange={e => setProfile({...profile, rig:{...profile.rig,[role]:e.target.value}})}><option value="">None</option>{Object.keys(baseline).map(id => <option key={id} value={id}>{robot.joints[id]?.name || id}</option>)}</select><small>SUTURA class {boundary?.classByLink[robot.joints[profile.rig[role]]?.childLinkId] ?? '—'}</small></label>)}</div><button type="button" onClick={() => { save(animation.frames); setMessage('Motion rig saved.'); }}>Save rig</button></details>
+        <details><summary>Map motion channels</summary><div className="origin-motion-grid">{ROLES.map((role: Role) => <label key={role}>{({leftLeg:'Left leg',rightLeg:'Right leg',leftArm:'Left arm',rightArm:'Right arm'})[role]} <select aria-label={`Map ${role}`} value={profile.rig[role]} onChange={e => setProfile({...profile, rig:{...profile.rig,[role]:e.target.value}})}><option value="">None</option>{Object.keys(baseline).map(id => <option key={id} value={id}>{robot.joints[id]?.name || id}</option>)}</select></label>)}</div><button type="button" onClick={() => { save(animation.frames); setMessage('Motion rig saved.'); }}>Save rig</button></details>
         <button type="button" onClick={generate}>Generate motion</button> <small>Visual only · no balance or hardware control</small>
       </details>
       <div className="origin-animation-row origin-animation-key-controls"><button type="button" onClick={demo}>Example</button><label>Time (s) <input aria-label="Keyframe time" type="number" min="0" max="3600" step="0.1" value={captureTime} onChange={e => setCaptureTime(e.target.value)} /></label><button type="button" onClick={capture}>Capture pose</button><button type="button" disabled={selected === null} onClick={moveKey}>Move key</button></div>
@@ -139,6 +138,6 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
       {selectedFrame && <div className="origin-animation-row"><label>Interpolation to next key <select aria-label="Keyframe interpolation" value={selectedFrame.interpolation ?? 'linear'} onChange={event => { const interpolation = event.target.value as Curve; stop(); save(animation.frames.map(frame => frame.time === selected ? {...frame, interpolation} : frame)); setMessage('Interpolation updated. Save the project to keep it.'); }}><option value="linear">Linear</option><option value="constant">Constant</option><option value="cubic-in">Cubic ease in</option><option value="cubic-out">Cubic ease out</option><option value="cubic-in-out">Cubic ease in/out</option><option value="bounce-in">Bounce ease in</option><option value="bounce-out">Bounce ease out</option><option value="bounce-in-out">Bounce ease in/out</option></select></label><small>Applies to all joints on this pose key.</small></div>}
       <div className="origin-animation-row origin-selected-key"><span>{selected === null ? 'Select a keyframe to edit' : `Keyframe ${selected.toFixed(2)}s`}</span><button type="button" disabled={selected === null} onClick={() => { stop(); save(animation.frames.filter(f => f.time !== selected)); setSelected(null); }}>Delete key</button></div>
       <p role="status">{message || 'Save the project to keep your keyframes.'}</p><details><summary>Blender easing license</summary><pre style={{whiteSpace:'pre-wrap'}}>{blenderLicense}</pre></details>
-    </section>}
+    </GlassSurface></GlassScene>}
   </div>;
 }

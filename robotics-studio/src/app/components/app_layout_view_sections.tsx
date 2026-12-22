@@ -3,8 +3,10 @@ import { LabLauncher } from '@/origin/lab/LabLauncher';
 import { AnimationPanel } from '@/origin/animation/AnimationPanel';
 import { RiggingPanel } from '@/origin/rigging/RiggingPanel';
 import { useAnimationPreview } from '@/origin/animation/animationPreview';
+import { useCodeTargets } from '@/origin/lab/codeTargets';
+import { projectCodeTargets } from '@/origin/lab/projectCodeTargets';
 import { useWorkbenchStore } from '@/origin/workbench/workbenchStore';
-import { Activity, Braces, Clapperboard, Network, LayoutDashboard, Shield } from 'lucide-react';
+import { Activity, Braces, Clapperboard, Network, LayoutDashboard } from 'lucide-react';
 
 import { AppLayoutOverlays } from './AppLayoutOverlays';
 import { FileDropOverlay } from './FileDropOverlay';
@@ -56,7 +58,7 @@ export function AppLayoutViewContent(props: AppLayoutViewContentProps) {
         ) : null}
       </div>
 
-      <LabLauncher robot={props.viewer.sceneProjection.robotData} />
+      <LabLauncher robot={props.viewer.sceneProjection.robotData} projection={props.viewer.sceneProjection} />
       <RiggingPanel />
       <AnimationPanel robot={props.viewer.sceneProjection.robotData} motion={props.viewer.jointMotionState ?? {}} document={props.viewer.selectedFile} />
       <SnapshotDialogSection snapshot={props.snapshot} />
@@ -122,8 +124,6 @@ function AppLayoutHeaderSection({
         { key: 'origin-animation', title: 'Animation', description: 'Keyframes and procedural motion', icon: <Clapperboard size={18} />, onClick: () => useWorkbenchStore.getState().open('animation') },
         { key: 'origin-simulation', title: 'Simulation', description: 'Run the 3D physics sandbox', icon: <Activity size={18} />, onClick: () => useWorkbenchStore.getState().open('simulation') },
         { key: 'origin-code', title: 'Code', description: 'Edit and run multi-file projects', icon: <Braces size={18} />, onClick: () => useWorkbenchStore.getState().open('code') },
-        { key: 'origin-boundary', title: 'SUTURA', description: 'Inspect the model boundary', icon: <Network size={18} />, onClick: () => useWorkbenchStore.getState().open('boundary') },
-        { key: 'origin-vault', title: 'Project vault', description: 'Save or open an encrypted project', icon: <Shield size={18} />, onClick: () => useWorkbenchStore.getState().open('vault') },
         ...header.toolboxItems,
       ]}
       onOpenCodeViewer={header.handleOpenCodeViewer}
@@ -168,16 +168,22 @@ function WorkspaceViewerSection({
   'workspaceChrome' | 'viewer' | 'shouldSuppressDocumentLoadingOverlay'
 >) {
   const animatedPose = useAnimationPreview((state) => state.pose);
-  // After a preview, explicitly restore joints whose canonical angle is implicit zero.
+  const codeComponent = useCodeTargets(state => state.componentId);
+  const codeTargets = useCodeTargets(state => state.targets);
+  const codePose = React.useMemo(() => projectCodeTargets(viewer.sceneProjection, codeComponent, codeTargets), [viewer.sceneProjection, codeComponent, codeTargets]);
+  const previewPose = React.useMemo(() => ({ ...codePose, ...(animatedPose ?? {}) }), [codePose, animatedPose]);
+  // Restore joints whose previous visual override has been cleared.
   const animatedIds = React.useRef<string[]>([]);
-  if (animatedPose) animatedIds.current = Object.keys(animatedPose);
   const animatedMotion = React.useMemo(() => {
-    if (!animatedPose && animatedIds.current.length === 0) return viewer.jointMotionState;
-    const overrides = Object.fromEntries(animatedIds.current
+    const currentIds = Object.keys(previewPose);
+    const relevantIds = [...new Set([...animatedIds.current, ...currentIds])];
+    animatedIds.current = currentIds;
+    if (!relevantIds.length) return viewer.jointMotionState;
+    const overrides = Object.fromEntries(relevantIds
       .filter((id) => viewer.sceneProjection.robotData.joints[id])
-      .map((id) => [id, { ...viewer.jointMotionState?.[id], angle: animatedPose?.[id] ?? viewer.jointMotionState?.[id]?.angle ?? viewer.sceneProjection.robotData.joints[id]?.angle ?? 0 }]));
+      .map((id) => [id, { ...viewer.jointMotionState?.[id], angle: previewPose[id] ?? viewer.jointMotionState?.[id]?.angle ?? viewer.sceneProjection.robotData.joints[id]?.angle ?? 0 }]));
     return { ...viewer.jointMotionState, ...overrides };
-  }, [animatedPose, viewer.jointMotionState, viewer.sceneProjection]);
+  }, [previewPose, viewer.jointMotionState, viewer.sceneProjection]);
   return (
     <WorkspaceViewerLayer
       className={workspaceChrome.classNames.viewerLayer}

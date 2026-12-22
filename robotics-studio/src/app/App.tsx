@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Providers } from './Providers';
-import { VaultPanel } from '@/origin/VaultPanel';
 import { AppLayout } from './AppLayout';
 import type { AppContentProps, AppExposedActions } from './appExtensions';
 import { AppOverlayLayer } from './components/AppOverlayLayer';
@@ -282,11 +281,6 @@ export function AppContent({ extensions, onExposeActions, externalImportEnabled 
 
   return (
     <>
-      <VaultPanel
-        exportProject={() => exportSession.exportProjectBlob({deferMarkSaved: true})}
-        importProject={async (file) => (await handleImport([file])).status}
-        hasUnsavedChanges={hasUnsavedChanges}
-      />
       <AppLayout
         hasUnsavedWorkspaceChanges={hasUnsavedChanges}
         importInputRef={importInputRef}

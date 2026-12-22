@@ -1,3 +1,10 @@
+import { GlassScene, GlassSurface } from '@moerat/liquid-glass/react';
+import { useWorkspaceStore } from '@/store/workspaceStore';
+import { RobotReferencesPanel } from './RobotReferencesPanel';
+import { REFERENCES_PATH, readReferences, snapshotRobot, validateJointTarget } from './robotReferences';
+import { useCodeTargets, type CodeTarget } from './codeTargets';
+import { useCodeRunner } from './codeRunner';
+import { SerialMonitor } from './SerialMonitor';
 import watLicense from '../../../third_party/wat-lsp/LICENSE?raw';
 import treeSitterLicense from '../../../third_party/wat-lsp/LICENSE-tree-sitter?raw';
 // @author: zqouva/makellik/sacredludt/anthropophagomania
@@ -42,16 +49,20 @@ const mixedCppExample = makeProject('cpp', 'main.cpp', [
   { path: 'main.cpp', content: '#include <iostream>\nextern "C" int twice(int);\nint main() { std::cout << "C++ called C: " << twice(21) << "\\n"; }\n' },
   { path: 'math.c', content: 'int twice(int n) { return n * 2; }\n' },
 ], ['main.cpp', 'math.c']);
-type Reply = { type: string; value?: number; loaded?: number; total?: number; message?: string; line?: string; output?: string; errors?: string[]; exitCode?: number | null; stdout?: string; stderr?: string; trap?: string | null; buffer?: ArrayBuffer; binary?: ArrayBuffer | null; path?: string; state?: string; debugLine?: number };
+type Reply = { type: string; value?: number; loaded?: number; total?: number; message?: string; line?: string; output?: string; errors?: string[]; exitCode?: number | null; stdout?: string; stderr?: string; trap?: string | null; buffer?: ArrayBuffer; binary?: ArrayBuffer | null; path?: string; state?: string; debugLine?: number; jointId?: string; position?: number };
 const outputLimit = 32000;
 
-export default function CodeWorkspace({ robot, onDirtyChange }: { robot: RobotData; onDirtyChange?: (dirty: boolean) => void }) {
+export default function CodeWorkspace({ robot, componentId, readOnly = false, onDirtyChange, embedded = false }: { robot: RobotData; componentId?: string; readOnly?: boolean; onDirtyChange?: (dirty: boolean) => void; embedded?: boolean }) {
+  const binding = useRef({ componentId, readOnly }); binding.current = { componentId, readOnly };
   const [plainEditor, setPlainEditor] = useState(typeof Worker === 'undefined');
   const [codeTheme, setCodeTheme] = useState<'origin'|'tokyo-night'>(() => {
     try { return localStorage.getItem('origin-code-theme') === 'tokyo-night' ? 'tokyo-night' : 'origin'; } catch { return 'origin'; }
   });
   const changeCodeTheme = (value: 'origin'|'tokyo-night') => { setCodeTheme(value); try { localStorage.setItem('origin-code-theme', value); } catch { /* storage is optional */ } };
   const embeddedText = useAssetsStore((state) => state.allFileContents[EMBEDDED_CODE_PATH]);
+  const selectedFileName = useAssetsStore((state) => state.selectedFile?.name ?? null);
+  const currentWorkspace = useWorkspaceStore(state => state.workspace);
+  useEffect(() => { useCodeTargets.getState().clear(); }, [componentId, selectedFileName, currentWorkspace]);
   const [initialEmbedded] = useState(() => readEmbeddedCode(embeddedText));
   const [attachedLanguage, setAttachedLanguage] = useState<CodeLanguage | null>(initialEmbedded?.language ?? null);
   const lastEmbeddedText = useRef(embeddedText);
@@ -63,6 +74,10 @@ export default function CodeWorkspace({ robot, onDirtyChange }: { robot: RobotDa
   const [jump, setJump] = useState<{path:string; line:number; column:number; id:number} | undefined>();
   const jumpCounter = useRef(0);
   const [dirtyLanguages, setDirtyLanguages] = useState<Set<CodeLanguage>>(() => new Set());
+  // Keep detached drafts recoverable if a different robot project is loaded.
+  const [draftBackups, setDraftBackups] = useState<CodeProject[]>([]);
+  const draftSnapshot = useRef({ projects, dirtyLanguages });
+  draftSnapshot.current = { projects, dirtyLanguages };
   useEffect(() => { onDirtyChange?.(dirtyLanguages.size > 0); }, [dirtyLanguages, onDirtyChange]);
   const plainRef = useRef<HTMLTextAreaElement>(null);
   const [rustBackend, setRustBackend] = useState<'local' | 'playground'>('local');
@@ -78,6 +93,9 @@ export default function CodeWorkspace({ robot, onDirtyChange }: { robot: RobotDa
   const debugSequence = useRef(0);
   const debugAvailable = typeof SharedArrayBuffer !== 'undefined' && globalThis.crossOriginIsolated === true;
   const worker = useRef<Worker | null>(null), timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingTargets = useRef(new Map<string, CodeTarget>()), targetFrame = useRef<number | null>(null);
+  const discardPendingTargets = () => { if (targetFrame.current !== null) cancelAnimationFrame(targetFrame.current); targetFrame.current = null; pendingTargets.current.clear(); };
+  const flushTargets = (owner: string) => { if (targetFrame.current !== null) cancelAnimationFrame(targetFrame.current); targetFrame.current = null; const targets = [...pendingTargets.current.values()]; pendingTargets.current.clear(); if (targets.length) useCodeTargets.getState().setTargets(owner, targets); };
   const [watStatus, setWatStatus] = useState('Off');
   const project = projects[language], file = project.files.find((item) => item.path === active) ?? project.files[0];
   const searchResults = useMemo(() => searchProjectFiles(project.files, search, matchCase), [project.files, search, matchCase]);
@@ -85,18 +103,29 @@ export default function CodeWorkspace({ robot, onDirtyChange }: { robot: RobotDa
   useEffect(() => { if (!jump || jump.path !== file.path || !plainRef.current || !plainEditor) return; const lines = plainRef.current.value.split('\n'); const start = lines.slice(0, jump.line - 1).reduce((length, line) => length + line.length + 1, 0) + jump.column - 1; plainRef.current.focus(); plainRef.current.setSelectionRange(start, start); }, [jump, plainEditor, file.path]);
   const [openFiles, setOpenFiles] = useState<string[]>([active]);
   useEffect(() => { setOpenFiles(current => { const valid = current.filter(path => project.files.some(item => item.path === path)); return valid.includes(file.path) ? valid : [...valid, file.path]; }); }, [file.path, project.files]);
-  const dispose = () => { debugControl.current = null; setPaused(null); remote.current?.abort(); remote.current = null; worker.current?.terminate(); worker.current = null; if (timer.current) clearTimeout(timer.current); timer.current = null; };
-  useEffect(() => () => { remote.current?.abort(); worker.current?.terminate(); if (timer.current) clearTimeout(timer.current); }, []);
+  const dispose = () => { discardPendingTargets(); debugControl.current = null; setPaused(null); remote.current?.abort(); remote.current = null; worker.current?.terminate(); worker.current = null; if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  useEffect(() => () => { remote.current?.abort(); worker.current?.terminate(); if (timer.current) clearTimeout(timer.current); if (targetFrame.current !== null) cancelAnimationFrame(targetFrame.current); }, []);
   const stop = () => { dispose(); setRunning(false); };
+  const runnerActions = useRef({ run: () => {}, stop: () => {} });
+  runnerActions.current = { run: () => start(), stop };
+  useEffect(() => {
+    if (!componentId || readOnly) return;
+    const runner = { componentId, language, run: () => runnerActions.current.run(), stop: () => runnerActions.current.stop() };
+    useCodeRunner.getState().register(runner);
+    return () => { if (useCodeRunner.getState().runner === runner) useCodeRunner.getState().register(null); };
+  }, [componentId, language, readOnly]);
+  useEffect(() => { useCodeRunner.getState().setRunning(running); return () => { useCodeRunner.getState().setRunning(false); }; }, [running]);
   const writeEmbedded = (value: CodeProject) => { const text = JSON.stringify(value); lastEmbeddedText.current = text; useAssetsStore.getState().addFileContent(EMBEDDED_CODE_PATH, text); };
   useEffect(() => {
     if (embeddedText === lastEmbeddedText.current) return;
     lastEmbeddedText.current = embeddedText;
     const incoming = readEmbeddedCode(embeddedText);
+    const { projects: previous, dirtyLanguages: dirty } = draftSnapshot.current;
+    if (dirty.size) setDraftBackups(backups => [...backups, ...[...dirty].map(key => previous[key])]);
     setAttachedLanguage(incoming?.language ?? null);
     setDirtyLanguages(new Set());
     if (!incoming) { setProjects(defaults); setLanguage('cpp'); setActive(defaults.cpp.entry); setIncludeText(''); setBinary(null); setOutput(''); return; }
-    setProjects((current) => ({ ...current, [incoming.language]: incoming })); setLanguage(incoming.language); setActive(incoming.entry); setIncludeText((incoming.includeDirs ?? []).join('\n')); setBinary(null); setOutput('Loaded code from robot project.');
+    setProjects({ ...defaults, [incoming.language]: incoming }); setLanguage(incoming.language); setActive(incoming.entry); setIncludeText((incoming.includeDirs ?? []).join('\n')); setBinary(null); setOutput('Loaded code from robot project.');
   }, [embeddedText]);
   const update = (next: CodeProject) => { try { const valid = validateCodeProject(next); setProjects((current) => ({ ...current, [language]: valid })); if (language === attachedLanguage) writeEmbedded(valid); else setDirtyLanguages(current => new Set(current).add(language)); setBinary(null); return true; } catch (error) { setOutput(error instanceof Error ? error.message : 'Invalid project.'); return false; } };
   const attach = () => { if (embeddedText && attachedLanguage !== language && !window.confirm('Replace the code attached to this robot project?')) return; const checked = validateCodeProject(project); writeEmbedded(checked); setAttachedLanguage(language); setDirtyLanguages(current => { const next = new Set(current); next.delete(language); return next; }); setOutput('Code attached. Save the robot project to keep your changes.'); };
@@ -107,6 +136,12 @@ export default function CodeWorkspace({ robot, onDirtyChange }: { robot: RobotDa
     let snapshot: CodeProject;
     try { snapshot = validateCodeProject(project); } catch (error) { setOutput(String(error)); return; }
     dispose(); setRunning(true); setBinary(null);
+    const targetComponent = componentId;
+    const targetFile = useAssetsStore.getState().selectedFile?.name ?? null;
+    const workspaceAtStart = useWorkspaceStore.getState().workspace;
+    const selectedRobot = targetComponent ? workspaceAtStart.components[targetComponent]?.robot : undefined;
+    const robotSnapshot = targetComponent && selectedRobot && !readOnly ? snapshotRobot(selectedRobot, readReferences(useAssetsStore.getState().allFileContents[REFERENCES_PATH]), targetComponent) : undefined;
+    if (language === 'python' || language === 'cpp' || language === 'c') useCodeTargets.getState().clear();
     const control = debug ? new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)) : null; debugControl.current = control;
     if (language === 'rust' && rustBackend === 'playground') {
       const controller = new AbortController(); remote.current = controller; setOutput('Sending project to Rust Playground…');
@@ -126,33 +161,47 @@ export default function CodeWorkspace({ robot, onDirtyChange }: { robot: RobotDa
       instance = language === 'rust' ? new Worker(new URL('./rustWorker.ts', import.meta.url), { type: 'module' }) : language === 'python' ? new Worker(new URL('./pythonWorker.ts', import.meta.url), { type: 'module' }) : language === 'wat' ? new Worker(new URL('./watWorker.ts', import.meta.url), { type: 'module' }) : new Worker(new URL('./clangWorker.ts', import.meta.url), { type: 'module' });
     } catch (error) { setOutput(error instanceof Error ? error.message : 'Could not start worker.'); setRunning(false); return; }
     worker.current = instance;
-    const failAfter = (ms: number) => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { setOutput('Stopped: time limit reached.'); stop(); }, ms); };
+    const failAfter = (ms: number) => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { setOutput('Stopped: time limit reached.'); if (language === 'python' || language === 'cpp' || language === 'c') useCodeTargets.getState().clear(); stop(); }, ms); };
     failAfter(language === 'wat' ? 20000 : 180000);
+    let robotCommands = 0;
+    const bindingValid = () => binding.current.componentId === targetComponent && !binding.current.readOnly && (useAssetsStore.getState().selectedFile?.name ?? null) === targetFile && useWorkspaceStore.getState().workspace === workspaceAtStart;
     instance.onmessage = (event: MessageEvent<Reply>) => {
       if (worker.current !== instance) return;
       const data = event.data;
       if (data.type === 'progress') setOutput(`Loading local runtime: ${data.total ? `${data.loaded ?? 0}/${data.total} files` : `${Math.round((data.value ?? 0) * 100)}%`}`);
       else if (data.type === 'ready') { setOutput('Running Rust…'); failAfter(30000); instance.postMessage({ type: 'run', project: snapshot, input }); }
-      else if (data.type === 'started') { setOutput(language === 'python' ? '' : 'Compiling and running…'); failAfter(debug ? 30000 : language === 'python' ? (snapshot.pythonWat ? 30000 : 10000) : 45000); }
+      else if (data.type === 'started') { setOutput(language === 'python' ? '' : 'Compiling and running…'); failAfter(debug ? 30000 : language === 'python' || language === 'cpp' || language === 'c' ? 120000 : 45000); }
       else if (data.type === 'debug-paused' && data.path && typeof data.debugLine === 'number' && data.state) {
         try { const info = JSON.parse(data.state) as Pick<DebugPause, 'locals'|'stack'>; if (timer.current) clearTimeout(timer.current); timer.current = null; setPaused({path:data.path, line:data.debugLine, ...info}); setActive(data.path); setJump({path:data.path,line:data.debugLine,column:1,id:++jumpCounter.current}); } catch { setOutput('Invalid debug state.'); stop(); }
       }
+      else if (data.type === 'robot-position') {
+        try {
+          if (++robotCommands > 10000) throw new Error('Robot command limit reached (10000 per run).');
+          const component = targetComponent && useWorkspaceStore.getState().workspace.components[targetComponent];
+          if (!component || !bindingValid()) throw new Error('Robot changed during execution; controller stopped.');
+          const target = validateJointTarget(component.robot, data.jointId, data.position);
+          pendingTargets.current.set(target.id, target);
+          if (targetFrame.current === null) targetFrame.current = requestAnimationFrame(() => { if (!bindingValid()) { useCodeTargets.getState().clear(); setOutput('Robot changed during execution; controller stopped.'); stop(); return; } flushTargets(targetComponent!); });
+        } catch (error) { useCodeTargets.getState().clear(); setOutput(error instanceof Error ? error.message : 'Robot command failed.'); stop(); }
+      }
       else if (data.type === 'output') append(data.line ?? '');
-      else if (data.type === 'done') { append('Finished.'); stop(); }
+      else if (data.type === 'done') { if (targetComponent && pendingTargets.current.size && !bindingValid()) { useCodeTargets.getState().clear(); setOutput('Robot changed during execution; controller stopped.'); stop(); return; } if (targetComponent) flushTargets(targetComponent); append('Finished.'); stop(); }
       else if (data.type === 'result') {
+        if (targetComponent && pendingTargets.current.size && !bindingValid()) { useCodeTargets.getState().clear(); setOutput('Robot changed during execution; controller stopped.'); stop(); return; }
+        if (targetComponent && data.exitCode === 0) flushTargets(targetComponent); else if (language === 'cpp' || language === 'c') useCodeTargets.getState().clear();
         const diagnostics = data.errors?.join('\n') ?? '';
         const text = [data.output ?? data.stdout, data.output == null ? data.stderr : '', diagnostics, data.trap ? `Trap: ${data.trap}` : '', data.exitCode == null ? '' : `Exit code: ${data.exitCode}`].filter(Boolean).join('\n');
         setOutput((text || 'Finished.').slice(0, outputLimit));
         if (data.binary) { setBinary(data.binary); if (buildOnly) downloadFile(data.binary, 'program.wasm', 'application/wasm'); }
         stop();
       } else if (data.type === 'binary' && data.buffer) { downloadFile(data.buffer, 'program.wasm', 'application/wasm'); setOutput('Assembled program.wasm.'); stop(); }
-      else if (data.type === 'error') { setOutput((data.message ?? 'Runtime failed.').slice(0, outputLimit)); stop(); }
+      else if (data.type === 'error') { if (language === 'python' || language === 'cpp' || language === 'c') useCodeTargets.getState().clear(); setOutput((data.message ?? 'Runtime failed.').slice(0, outputLimit)); stop(); }
     };
-    instance.onerror = (event) => { if (worker.current === instance) { setOutput(`Runtime failed: ${event.message || 'worker could not start.'}`); stop(); } };
+    instance.onerror = (event) => { if (worker.current === instance) { if (language === 'python' || language === 'cpp' || language === 'c') useCodeTargets.getState().clear(); setOutput(`Runtime failed: ${event.message || 'worker could not start.'}`); stop(); } };
     if (language === 'rust') instance.postMessage({ type: 'init', base: new URL('origin-rust/', base).href });
     else if (language === 'wat') instance.postMessage({ code: snapshot.files.find((item) => item.path === snapshot.entry)!.content, path: snapshot.entry, run: !buildOnly });
-    else if (language === 'python') instance.postMessage({ project: snapshot, input, base: new URL('origin-python/', base).href, ...(control ? {debug: {control: control.buffer, breakpoints}} : {}) });
-    else instance.postMessage({ project: snapshot, input, base: new URL('origin-clang/', base).href, compileOnly: buildOnly });
+    else if (language === 'python') instance.postMessage({ project: snapshot, input, base: new URL('origin-python/', base).href, ...(robotSnapshot ? {robot: robotSnapshot} : {}), ...(control ? {debug: {control: control.buffer, breakpoints}} : {}) });
+    else instance.postMessage({ project: snapshot, input, base: new URL('origin-clang/', base).href, compileOnly: buildOnly, ...(robotSnapshot ? {robot: robotSnapshot, coreUrl: new URL('origin-core/robotics-l0.wasm', base).href} : {}) });
   };
   const resumeDebug = (command: ResumeCommand) => {
     const control = debugControl.current; if (!control || !paused) return;
@@ -221,7 +270,7 @@ export default function CodeWorkspace({ robot, onDirtyChange }: { robot: RobotDa
       setProjects((current) => ({ ...current, [incoming.language]: incoming })); setLanguage(incoming.language); setActive(incoming.entry); setIncludeText((incoming.includeDirs ?? []).join('\n')); if (incoming.language === attachedLanguage) writeEmbedded(incoming); else setDirtyLanguages(current => new Set(current).add(incoming.language)); setBinary(null); setOutput('Project opened.');
     } catch (error) { setOutput(error instanceof Error ? error.message : 'Could not open project.'); }
   };
-  return <section className="origin-code-workspace" data-code-theme={codeTheme} onKeyDownCapture={event => {
+  return <section className={`origin-code-workspace${embedded ? ' origin-code-workspace--embedded' : ''}`} data-code-theme={codeTheme} onKeyDownCapture={event => {
     if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'f') {
       event.preventDefault(); event.stopPropagation(); setSidebar('search');
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[aria-label="Search project files"]')?.focus());
@@ -229,12 +278,12 @@ export default function CodeWorkspace({ robot, onDirtyChange }: { robot: RobotDa
       event.preventDefault(); event.stopPropagation(); if (!running) attach();
     }
   }}>
-    <div className="origin-code-heading"><div><span className="origin-code-eyebrow">WORKSPACE / {robot.name || 'ROBOT'}</span><h4>Code studio</h4><p>{language === attachedLanguage ? 'Attached to the robot project · save the robot project to keep edits' : 'Multi-file projects · not attached to this robot project'}</p></div><div className="origin-code-heading-actions"><label>Appearance <select aria-label="Code workspace theme" value={codeTheme} onChange={event => changeCodeTheme(event.target.value as 'origin'|'tokyo-night')}><option value="origin">Origin</option><option value="tokyo-night">Tokyo Night</option></select></label><span className="origin-code-status">{running ? "Running" : "Ready"}</span></div></div>
-    <div className="origin-code-toolbar"><label>Language <select aria-label="Programming language" value={language} disabled={running} onChange={(event) => changeLanguage(event.target.value as CodeLanguage)}><option value="cpp">C++20</option><option value="c">C17</option><option value="python">Python</option><option value="rust">Rust</option><option value="wat">WebAssembly text</option></select></label>{language === 'wat' && <span role="status">WAT language service · {plainEditor ? 'Rich editor required' : watStatus}</span>}<div className="origin-code-toolbar-actions"><button type="button" className="origin-code-run" disabled={running} onClick={() => start()}>{language === 'rust' && rustBackend === 'playground' ? 'Send & run on Rust Playground' : 'Run project'}</button><button type="button" disabled={!running} onClick={() => { stop(); setOutput('Stopped.'); }}>Stop</button><button type="button" disabled={running} onClick={attach}>{language === attachedLanguage ? 'Update attached code' : 'Attach code to robot project'}</button></div></div>
+    <div className="origin-code-heading"><div><span className="origin-code-eyebrow">WORKSPACE / {robot.name || 'ROBOT'}</span><h4>Code</h4><p>{language === attachedLanguage ? 'Attached to the robot project · save the robot project to keep edits' : 'Multi-file projects · not attached to this robot project'}</p></div><div className="origin-code-heading-actions"><label>Appearance <select aria-label="Code workspace theme" value={codeTheme} onChange={event => changeCodeTheme(event.target.value as 'origin'|'tokyo-night')}><option value="origin">Origin</option><option value="tokyo-night">Tokyo Night</option></select></label><span className="origin-code-status">{running ? "Running" : "Ready"}</span></div></div>
+    <GlassScene className="origin-glass-code-scene" appearance="auto"><GlassSurface className="origin-code-toolbar origin-liquid-toolbar" radius={12} floating><label>Language <select aria-label="Programming language" value={language} disabled={running} onChange={(event) => changeLanguage(event.target.value as CodeLanguage)}><option value="cpp">C++20</option><option value="c">C17</option><option value="python">Python</option><option value="rust">Rust</option><option value="wat">WebAssembly text</option></select></label>{language === 'wat' && <span role="status">WAT language service · {plainEditor ? 'Rich editor required' : watStatus}</span>}<div className="origin-code-toolbar-actions"><button type="button" className="origin-code-run" disabled={running} onClick={() => start()}>{language === 'rust' && rustBackend === 'playground' ? 'Send & run on Rust Playground' : 'Run project'}</button><button type="button" disabled={!running} onClick={() => { stop(); useCodeTargets.getState().clear(); setOutput('Stopped.'); }}>Stop</button><button type="button" disabled={running} onClick={attach}>{language === attachedLanguage ? 'Update attached code' : 'Attach code to robot project'}</button></div></GlassSurface></GlassScene>
     <div className="origin-code-layout">
       <aside className="origin-ide-sidebar"><nav aria-label="Code workspace views"><button type="button" aria-pressed={sidebar === 'files'} onClick={() => setSidebar('files')}>Files</button><button type="button" aria-pressed={sidebar === 'search'} onClick={() => setSidebar('search')}>Search</button></nav>
         {sidebar === 'files' ? <StrandTree robot={robot} files={project.files} active={file.path} onSelect={setActive} /> : <div className="origin-code-search"><label>Search files<input aria-label="Search project files" value={search} maxLength={200} onChange={event => setSearch(event.target.value)} /></label><label><input type="checkbox" checked={matchCase} onChange={event => setMatchCase(event.target.checked)} /> Match case</label><label>Replace with<input aria-label="Replace project text" value={replacement} maxLength={10000} disabled={running} onChange={event => setReplacement(event.target.value)} /></label><button type="button" disabled={!search || running} onClick={replaceAll}>Replace all</button><small>{search ? `${searchResults.results.length}${searchResults.truncated ? '+' : ''} results` : 'Search this project'}</small><ul>{searchResults.results.map(result => <li key={`${result.path}:${result.line}:${result.column}`}><button type="button" onClick={() => { setActive(result.path); setJump({ path: result.path, line: result.line, column: result.column, id: ++jumpCounter.current }); }}><b>{result.path}:{result.line}</b><span>{result.preview}</span></button></li>)}</ul></div>}</aside>
-      <div className="origin-code-editor"><div className="origin-code-tabs" role="tablist" aria-label="Open source files">{openFiles.filter(path => project.files.some(item => item.path === path)).map(path => <div key={path} className={file.path === path ? 'active' : ''}><button type="button" role="tab" aria-selected={file.path === path} onClick={() => setActive(path)} title={path}>{path.split('/').at(-1)}</button><button type="button" aria-label={`Close ${path}`} onClick={() => { const remaining = openFiles.filter(item => item !== path && project.files.some(candidate => candidate.path === item)); if (file.path === path && remaining.length) setActive(remaining[remaining.length - 1]); if (file.path !== path || remaining.length) setOpenFiles(remaining); }}>×</button></div>)}</div><header><strong>{file.path}</strong><button type="button" onClick={() => setPlainEditor(!plainEditor)}>{plainEditor ? 'Rich editor' : 'Plain editor'}</button></header>
+      <div className="origin-code-editor"><div className="origin-code-tabs" role="tablist" aria-label="Open source files">{openFiles.filter(path => project.files.some(item => item.path === path)).map(path => <div key={path} className={file.path === path ? 'active' : ''}><button type="button" role="tab" aria-selected={file.path === path} onClick={() => setActive(path)} title={path}>{path.split('/').at(-1)}</button><button type="button" aria-label={`Close ${path}`} onClick={() => { const remaining = openFiles.filter(item => item !== path && project.files.some(candidate => candidate.path === item)); if (file.path === path && remaining.length) setActive(remaining[remaining.length - 1]); if (file.path !== path || remaining.length) setOpenFiles(remaining); }}>×</button></div>)}</div><header>{embedded ? <label className="origin-inline-file">File <select aria-label="Project file" value={file.path} disabled={running} onChange={event => setActive(event.target.value)}>{project.files.map(item => <option key={item.path}>{item.path}</option>)}</select></label> : <strong>{file.path}</strong>}<button type="button" onClick={() => setPlainEditor(!plainEditor)}>{plainEditor ? 'Rich editor' : 'Plain editor'}</button></header>
         {plainEditor ? <textarea ref={plainRef} aria-label="Source code" disabled={running} value={file.content} onChange={event => update({ ...project, files: project.files.map(item => item.path === file.path ? {...item, content: event.target.value} : item) })} /> : <Suspense fallback={<div>Loading editor…</div>}><LiveEditor onWatStatus={setWatStatus} codeTheme={codeTheme} breakpointLines={language === 'python' ? breakpoints[file.path] : undefined} pausedLine={paused?.path === file.path ? paused.line : undefined} onToggleBreakpoint={language === 'python' ? line => toggleBreakpoint(file.path, line) : undefined} path={`${language}/${file.path}`} jump={jump?.path === file.path ? jump : undefined} value={file.content} disabled={running} onChange={content => update({ ...project, files: project.files.map(item => item.path === file.path ? {...item, content} : item) })} /></Suspense>}
       </div>
     </div>
@@ -252,8 +301,12 @@ export default function CodeWorkspace({ robot, onDirtyChange }: { robot: RobotDa
     {language === 'rust' && <><label>Rust execution <select aria-label="Rust execution" value={rustBackend} disabled={running} onChange={(event) => setRustBackend(event.target.value as 'local' | 'playground')}><option value="local">Local browser (Miri)</option><option value="playground">Remote Rust Playground (native + curated crates)</option></select></label>{rustBackend === 'playground' && <><label>Channel <select aria-label="Rust channel" value={rustChannel} disabled={running} onChange={(event) => setRustChannel(event.target.value as typeof rustChannel)}><option value="stable">Stable</option><option value="beta">Beta</option><option value="nightly">Nightly</option></select></label><label>Mode <select aria-label="Rust build mode" value={rustMode} disabled={running} onChange={(event) => setRustMode(event.target.value as typeof rustMode)}><option value="debug">Debug</option><option value="release">Release</option></select></label><label>Edition <select aria-label="Rust edition" value={rustEdition} disabled={running} onChange={(event) => setRustEdition(event.target.value as typeof rustEdition)}><option value="2021">2021</option><option value="2024">2024</option></select></label><label><input type="checkbox" checked={rustTests} disabled={running} onChange={(event) => setRustTests(event.target.checked)} /> Run tests</label><button type="button" disabled={running} onClick={showCrates}>List available crates</button><button type="button" disabled={running} onClick={() => { if (window.confirm('Replace the current Rust project with the example?') && update(rustCExample)) { setActive(rustCExample.entry); setOutput('Loaded Rust + C + serde_json example; run remotely to compile.'); } }}>Load Rust + C example (replaces project)</button></>}</>}
     {language === 'python' && <details className="origin-runtime-details"><summary>Python + WAT</summary><label>Optional WAT module for Python <select aria-label="Python WAT module" value={project.pythonWat ?? ''} disabled={running} onChange={(event) => update({ ...project, pythonWat: event.target.value || undefined })}><option value="">None</option>{project.files.filter((item) => item.path.endsWith('.wat')).map((item) => <option key={item.path}>{item.path}</option>)}</select></label><button type="button" disabled={running} onClick={() => { if (window.confirm('Replace the current Python project with the example?') && update(pythonWatExample)) { setActive(pythonWatExample.entry); setOutput('Loaded Python + WAT example.'); } }}>Load Python + WAT example (replaces project)</button></details>}
     <div className="origin-lab-actions">{(language === 'wat' || language === 'cpp' || language === 'c') && <button type="button" disabled={running} onClick={() => start(true)}>Build &amp; download .wasm</button>}{binary && <button type="button" onClick={() => downloadFile(binary, 'program.wasm', 'application/wasm')}>Download last build</button>}<button type="button" onClick={() => downloadFile(JSON.stringify(project, null, 2), 'project.origincode', 'application/json')}>Save code project</button><label>Open code project <input type="file" aria-label="Open code project" accept=".origincode,application/json" disabled={running} onChange={(event) => void openProject(event)} /></label></div>
-    <label className="origin-code-file-select">Project file <select aria-label="Project file" value={file.path} disabled={running} onChange={(event) => setActive(event.target.value)}>{project.files.map((item) => <option key={item.path}>{item.path}</option>)}</select></label>
+    {!embedded && <label className="origin-code-file-select">Project file <select aria-label="Project file" value={file.path} disabled={running} onChange={(event) => setActive(event.target.value)}>{project.files.map((item) => <option key={item.path}>{item.path}</option>)}</select></label>}
 
+    {draftBackups.length > 0 && <details className="origin-runtime-details"><summary>Unsaved drafts from previous projects ({draftBackups.length})</summary><p>Download these drafts before closing the editor.</p>{draftBackups.map((draft, index) => <button type="button" key={index} onClick={() => downloadFile(JSON.stringify(draft, null, 2), `draft-${index + 1}-${draft.language}.origincode`, 'application/json')}>Download {draft.language} draft {index + 1}</button>)}</details>}
+    {componentId && <details className="origin-runtime-details"><summary>Robot code API</summary><button type="button" onClick={() => useCodeTargets.getState().clear()}>Reset code pose</button><p>Python and C++ can inspect model parts and command single-axis virtual joints. The C++ ABI also exposes the real ORIGIN L0 motion primitive. Workspace motion is a temporary visual pose; it does not change the saved model. Positions are radians or meters; reads are snapshots, not sensors. Runs stop after two minutes or 10,000 robot commands.</p><pre>{`import origin_robot as robot\nprint(robot.list_joints())\nprint(robot.link("base_link"))\nrobot.set_position("joint_name", 0.2)`}</pre><p>In Rapier simulation, open Code once, start the simulation, then choose Run code. MuJoCo and hardware are not connected to this API. C++ programs use origin_robot.hpp and require cross-origin isolation for timed motion.</p></details>}
+    {componentId && <RobotReferencesPanel robot={robot} componentId={componentId} readOnly={readOnly} />}
+    <SerialMonitor />
     <details className="origin-runtime-details origin-build-details"><summary>Build settings</summary>
     <label>Entry file <select aria-label="Entry file" value={project.entry} disabled={running} onChange={(event) => { const entry = event.target.value; update({ ...project, entry, buildSources: isTranslationUnit(entry) && !project.buildSources.includes(entry) ? [...project.buildSources, entry] : project.buildSources }); }}>{project.files.map((item) => <option key={item.path}>{item.path}</option>)}</select></label>
     {(language === 'c' || language === 'cpp') && isTranslationUnit(file.path) && <label><input type="checkbox" checked={project.buildSources.includes(file.path)} disabled={running} onChange={(event) => update({ ...project, buildSources: event.target.checked ? [...project.buildSources, file.path] : project.buildSources.filter((item) => item !== file.path) })} /> Compile this source file</label>}

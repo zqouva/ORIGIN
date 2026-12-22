@@ -256,3 +256,21 @@ html:not(.dark)[data-origin-style='loom'] .origin-workstation [data-testid='prop
 @media(max-width:639px){.origin-code-studio .origin-lab-content{padding:14px 12px 24px}.origin-code-heading{align-items:flex-start}.origin-code-heading-actions{align-items:flex-end;flex-direction:column;gap:4px}.origin-code-heading-actions label{font-size:0}.origin-code-heading h4{font-size:17px}.origin-code-toolbar{align-items:flex-start;flex-direction:column}.origin-code-toolbar-actions{width:100%}.origin-code-layout{grid-template-columns:115px minmax(0,1fr);height:53dvh;min-height:280px}.origin-code-tabs{padding-left:2px}.origin-code-editor header{padding:0 6px}}
 .origin-breakpoint-glyph{background:radial-gradient(circle,#f7768e 0 5px,transparent 5.5px)}
 .origin-debug-current-line{background:#e0af6829;border-top:1px solid #e0af6840;border-bottom:1px solid #e0af6840}
+
+/* Liquid Glass IDE: the real @moerat/liquid-glass scene renders behind DOM controls. */
+.origin-glass-code-scene{border-radius:14px;padding:2px;background:linear-gradient(125deg,#a4bfe533,#b5a4df28 54%,#7bd3d326)}
+.origin-code-workspace .origin-liquid-toolbar{position:relative;border:1px solid #91a7ca55;background:#e7edf3b8;border-radius:12px;box-shadow:inset 0 1px #ffffff99,0 5px 18px #16253d12}
+.dark .origin-code-workspace .origin-liquid-toolbar{background:#1a2237bd;border-color:#adc1ec38;box-shadow:inset 0 1px #ffffff24,0 8px 22px #0003}
+.origin-code-workspace .origin-code-layout{border-radius:14px;border-color:#8c9bb933;box-shadow:0 12px 32px #152a3d12}
+.origin-code-workspace .origin-ide-sidebar{border-color:#93a3bb2b}
+.origin-code-workspace .origin-code-tabs [aria-selected=true]{box-shadow:inset 0 -2px #849dff}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active){.origin-code-workspace .origin-liquid-toolbar{background:var(--lab-bg);box-shadow:none}}
+.origin-training-panel{margin:14px 0;padding:14px;border:1px solid var(--lab-border);border-radius:12px;background:var(--lab-soft)}
+.origin-training-panel>summary{font-weight:700;cursor:pointer}.origin-training-panel p{font-size:12px;color:var(--lab-muted)}
+.origin-training-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px}.origin-training-grid label{display:grid}.origin-training-grid input,.origin-training-grid select{width:100%;min-width:0}
+.origin-training-joints{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:4px;max-height:150px;overflow:auto;padding:8px 0}.origin-training-joints label{display:flex;align-items:center;gap:6px}
+.origin-training-panel .origin-lab-actions{display:flex;margin-top:10px}
+.origin-glass-lab-scene{margin:10px 10px 0;border-radius:16px;background:linear-gradient(120deg,#b4cdf955,#c4b9ed44,#9ce3df33)}
+.origin-lab .origin-glass-lab-head{border-radius:14px;background:#f3f6fbc4;border:1px solid #9daecc55}
+.dark .origin-lab .origin-glass-lab-head{background:#192236c9;border-color:#b5caec30}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active){.origin-lab .origin-glass-lab-head{background:var(--lab-bg)}}

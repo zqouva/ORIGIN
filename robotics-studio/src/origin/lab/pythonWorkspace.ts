@@ -3,11 +3,13 @@
 // @purpose: execute Python modules from an isolated virtual filesystem
 // @timestamp: 2026-12-06
 import type { PyodideInterface } from 'pyodide';
+import robotApiSource from './originRobotApi.py?raw';
+import type { RobotSnapshot } from './robotReferences';
 import { validateCodeProject, type CodeProject } from './codeProject';
 
 export type PythonDebugBridge = { should_pause: (path: string, line: number, depth: number) => boolean; pause: (path: string, line: number, state: string, depth: number) => void };
 
-export async function runPythonProject(python: PyodideInterface, project: CodeProject, input: string, debug?: PythonDebugBridge) {
+export async function runPythonProject(python: PyodideInterface, project: CodeProject, input: string, debug?: PythonDebugBridge, robot?: { snapshot: RobotSnapshot; setPosition: (id: string, value: number) => void }) {
   const checked = validateCodeProject(project);
   if (checked.language !== 'python') throw new Error('Select a Python project.');
   if (checked.pythonWat) {
@@ -23,6 +25,11 @@ export async function runPythonProject(python: PyodideInterface, project: CodePr
     python.registerJsModule('origin_wasm', functions);
   }
   python.FS.mkdirTree('/origin-project');
+  if (robot) {
+    if (checked.files.some(file => file.path === 'origin_robot.py')) throw new Error('origin_robot.py is reserved for the built-in robot API.');
+    python.registerJsModule('_origin_robot', { snapshot: () => JSON.stringify(robot.snapshot), set_position: robot.setPosition });
+    python.FS.writeFile('/origin-project/origin_robot.py', robotApiSource);
+  }
   for (const file of checked.files) {
     const path = `/origin-project/${file.path}`, slash = path.lastIndexOf('/');
     python.FS.mkdirTree(path.slice(0, slash)); python.FS.writeFile(path, file.content);

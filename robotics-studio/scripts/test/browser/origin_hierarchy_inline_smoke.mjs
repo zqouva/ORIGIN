@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import puppeteer from 'puppeteer';
+const browser = await puppeteer.launch({headless:true, executablePath:process.env.ORIGIN_BROWSER_EXECUTABLE, args:['--no-sandbox','--disable-dev-shm-usage']});
+try {
+  const page = await browser.newPage(); const errors=[]; page.on('pageerror', error => errors.push(error.message));
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await page.evaluateOnNewDocument(() => {
+    let controller;
+    const port = { open: async () => {}, close: async () => { window.serialClosed = true; }, readable: new ReadableStream({start(c) {controller=c;}}) };
+    Object.defineProperty(navigator, 'serial', {value:{requestPort: async () => {controller.enqueue(new TextEncoder().encode('device hello')); return port;}}});
+  });
+  await page.goto(process.env.ORIGIN_STUDIO_URL || 'http://127.0.0.1:3001/', {waitUntil:'domcontentloaded',timeout:120000});
+  await page.waitForSelector('.origin-mobile-panels', {timeout:120000});
+  await page.click('.origin-mobile-panels button:first-child');
+  await page.waitForFunction(() => document.querySelector('.origin-hierarchy-tabs')?.getBoundingClientRect().width > 200);
+  const clickText = text => page.evaluate(text => [...document.querySelectorAll('.origin-hierarchy-tabs button')].find(b => b.textContent.trim() === text).click(), text);
+  await clickText('Layers'); await page.waitForSelector('[aria-label="Visual layers"]');
+  await clickText('Layers'); await clickText('Code');
+  await page.waitForSelector('.origin-code-layout', {visible:true,timeout:120000});
+  assert.equal(await page.$('.origin-code-studio'), null);
+  assert.ok(await page.$('.origin-hierarchy-structure'));
+  await page.evaluate(() => [...document.querySelectorAll('.origin-code-editor header button')].find(b => b.textContent === 'Plain editor').click());
+  await page.waitForSelector('textarea[aria-label="Source code"]');
+  await page.focus('textarea[aria-label="Source code"]'); await page.keyboard.type('\n// unsaved test');
+  await clickText('Code'); await clickText('Code');
+  assert.match(await page.$eval('textarea[aria-label="Source code"]', e => e.value), /unsaved test/);
+  await page.click('.origin-mobile-panels button:last-child');
+  await page.click('.origin-mobile-panels button:first-child');
+  assert.match(await page.$eval('textarea[aria-label="Source code"]', e => e.value), /unsaved test/);
+  const sidebarWidth = await page.$eval('.origin-ide-sidebar', e => getComputedStyle(e).display);
+  assert.equal(sidebarWidth, 'none');
+  const second = await page.$eval('.origin-inline-file select', el => el.options[1]?.value);
+  assert.ok(second); await page.select('.origin-inline-file select', second);
+  assert.equal(await page.$eval('.origin-inline-file select', el => el.value), second);
+  await page.evaluate(() => [...document.querySelectorAll('summary')].find(e => e.textContent === 'Hardware connection').click());
+  await page.evaluate(() => [...document.querySelectorAll('button')].find(e => e.textContent === 'Connect serial device').click());
+  await page.waitForFunction(() => document.querySelector('[aria-label="Serial output"]')?.textContent.includes('device hello'), {timeout:5000}).catch(async e => { console.log(await page.$eval('.origin-runtime-details:has([aria-label="Serial output"])', x => x.textContent)); throw e; });
+  await page.evaluate(() => [...document.querySelectorAll('button')].find(e => e.textContent === 'Disconnect').click());
+  await page.waitForFunction(() => window.serialClosed);
+  const source = 'print("inline Python smoke passed")\n';
+  await page.evaluate(async source => {
+    const project = {format:'origincode', version:1, language:'python', entry:'main.py', files:[{path:'main.py',content:source}], buildSources:[], includeDirs:[]};
+    (await import('/src/store/assetsStore.ts')).useAssetsStore.getState().addFileContent('origin/code.origincode', JSON.stringify(project));
+  }, source);
+  await page.waitForFunction(() => document.querySelector('[aria-label="Programming language"]')?.value === 'python');
+  assert.ok(await page.$('details summary'));
+  await page.evaluate(() => [...document.querySelectorAll('button')].find(e => e.textContent === 'Run project').click());
+  await page.waitForFunction(() => document.querySelector('.origin-terminal-output')?.textContent.includes('inline Python smoke passed'), {timeout:120000});
+  assert.deepEqual(errors, []); console.log('Inline mobile code, retained edits, layers, mocked serial, and Python execution passed.');
+} finally { await browser.close(); }

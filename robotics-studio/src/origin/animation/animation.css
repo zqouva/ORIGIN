@@ -41,3 +41,14 @@
 .origin-channel-heading{position:sticky;top:0;z-index:1;padding:8px;background:#1c1f27;font-weight:650}.origin-channel-heading small{float:right;color:#aab3c2;font-size:10px;font-weight:400}
 .origin-channel-row{display:grid;grid-template-columns:minmax(85px,140px) minmax(140px,1fr);align-items:center;min-height:32px;border-top:1px solid #272b33}.origin-channel-row>span{padding:4px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#d0d3dc}.origin-channel-rail{position:relative;height:30px;margin:0 12px;border-left:1px solid #343844;border-right:1px solid #343844;background:linear-gradient(to right,transparent 49.8%,#30343e 50%,transparent 50.2%)}.origin-channel-rail button{position:absolute;top:2px;transform:translateX(-50%);width:28px;height:26px;padding:0;border:0;background:transparent;color:#d6b66d}.origin-channel-rail button.selected{color:#fff;background:#51497a}.origin-channel-editor small{color:#aab3c2}
 @media(max-width:639px){.origin-animation-container{inset: auto 0 0;align-items:stretch}.origin-animation-panel{width:100%;max-height:85dvh;border-radius:12px 12px 0 0;padding:14px;padding-bottom:max(14px,env(safe-area-inset-bottom))}.origin-animation-panel button{min-height:36px}.origin-channel-heading small{float:none;display:block}.origin-channel-row{grid-template-columns:90px minmax(150px,1fr)}}
+
+/* Liquid Glass animation workbench and high-contrast fallback. */
+.origin-animation-glass-scene{border-radius:20px;background:linear-gradient(135deg,#405777aa,#302d4ab5 60%,#283b4ab5);padding:2px}
+.origin-animation-panel.origin-animation-glass{background:#111722d9;border:1px solid #b7cdf044;border-radius:18px;box-shadow:inset 0 1px #ffffff2e,0 22px 65px #07101b88;color:#f2f5fc}
+.origin-animation-glass header strong{letter-spacing:-.025em;font-size:17px}.origin-animation-glass header{border-bottom-color:#c7d7f12b}
+.origin-animation-glass .origin-timeline,.origin-animation-glass .origin-channel-tracks{background:#0b111dc4;border-color:#a1b6d52d;border-radius:10px}
+.origin-animation-glass .origin-channel-heading{background:#222d40e8}
+.origin-animation-glass button,.origin-animation-glass input[type=number],.origin-animation-glass select{border-color:#a4bbdd4d;background:#2c3a50c7;border-radius:7px}
+.origin-animation-glass button:hover:not(:disabled){background:#435774}
+@media(max-width:639px){.origin-animation-glass-scene{width:100%;border-radius:18px 18px 0 0}.origin-animation-panel.origin-animation-glass{width:100%;border-radius:16px 16px 0 0}}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active){.origin-animation-panel.origin-animation-glass{background:#17191f;box-shadow:none}}

@@ -1,0 +1,7 @@
+# Vesper C++ controller and physical adapters
+
+The included C++ controller calls ORIGIN's actual L0 type checker and fuel-bounded evaluator through the `origin_motion` C ABI. In Studio it drives the visual model and optional Rapier virtual position motors. A small C++ feed-forward neural network (one input, two tanh hidden units, three outputs) maps the ORIGIN phase to joint offsets. Its weights are hand-authored, not trained. This is a demonstration, not a trained humanoid policy, sensor system, balance controller, or physical hardware driver.
+
+Open **Robot part references** in Code to document physical identifiers and notes, save the project, or download robot-reference.json. C++ code can look up joints and links by stable model ID or unique name with `origin::find`. `origin::part_text` reads the ID, name, hardware ID, or notes. Position and limits are snapshots; they are not sensor measurements. Rotary positions use radians and prismatic positions use meters.
+
+Outside Studio, the person integrating a real robot must implement the `origin_robot.hpp` C ABI for the specific device, link an appropriate build of ORIGIN's `origin_motion` implementation, and provide calibrated device limits, feedback and independent safety systems. The included model limits and geometry are inferred and are not physical safety limits. The browser API has no hardware transport and the simulation does not establish that physical motion is safe.

@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useOriginStyle } from '../appearance';
 import type { LiquidGlassInstance } from '../vendor/liquid-glass-gl/liquid-glass';
 
-export type LabTab = 'contact' | 'design' | 'rules' | 'tools' | 'boundary' | 'overview';
-const tabs: LabTab[] = ['contact', 'design', 'rules', 'tools', 'boundary', 'overview'];
+export type LabTab = 'contact' | 'design' | 'rules' | 'overview';
+const tabs: LabTab[] = ['contact', 'design', 'rules', 'overview'];
 
 export function LabTabs({ tab, onChange }: { tab: LabTab; onChange: (tab: LabTab) => void }) {
   const style = useOriginStyle();
@@ -17,6 +17,7 @@ export function LabTabs({ tab, onChange }: { tab: LabTab; onChange: (tab: LabTab
   }, []);
   const host = useRef<HTMLElement>(null), instance = useRef<LiquidGlassInstance | null>(null);
   const select = useRef(onChange); select.current = onChange;
+  const currentTab = useRef(tab); currentTab.current = tab;
   useEffect(() => {
     if (style !== 'liquid' || !host.current || !canAnimate) return;
     let cancelled = false;
@@ -31,7 +32,7 @@ export function LabTabs({ tab, onChange }: { tab: LabTab; onChange: (tab: LabTab
       ctx.fillStyle = gradient; ctx.fillRect(0, 0, source.width, source.height);
       const glass = createLiquidGlass(nav, { source, transparent: true, textLabels: true, mode: 'dark', dprCap: 1.5, onSelect: (index) => select.current(tabs[index]) });
       instance.current = glass;
-      glass.select(tabs.indexOf(tab), true);
+      glass.select(tabs.indexOf(currentTab.current), true);
       document.fonts?.ready.then(() => { if (!cancelled) glass.refreshAtlas(); });
     }).catch(() => { /* CSS tabs remain usable. */ });
     return () => { cancelled = true; instance.current?.destroy(); instance.current = null; };

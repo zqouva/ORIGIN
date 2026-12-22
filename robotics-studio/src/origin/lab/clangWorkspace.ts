@@ -4,8 +4,9 @@
 // @timestamp: 2026-12-06
 import { createToolchain, compilerDiagnostics, CLANG_DRIVER_DEFAULT_ARGS } from '@live-codes/clang-wasm/toolchain';
 import { isTranslationUnit, validateCodeProject, type CodeProject } from './codeProject';
+import { createClangRobotImports, type ClangRobotBridge } from './clangRobotBridge';
 
-export async function runClangProject(project: CodeProject, input: string, baseUrl?: string, onProgress?: (value: number) => void, onReady?: () => void, compileOnly = false) {
+export async function runClangProject(project: CodeProject, input: string, baseUrl?: string, onProgress?: (value: number) => void, onReady?: () => void, compileOnly = false, robotBridge?: ClangRobotBridge) {
   const checked = validateCodeProject(project);
   if (checked.language !== 'c' && checked.language !== 'cpp') throw new Error('Select a C or C++ project.');
   if (checked.buildSources.some((path) => !isTranslationUnit(path))) throw new Error('Build selections must be C/C++ source files.');
@@ -29,7 +30,7 @@ export async function runClangProject(project: CodeProject, input: string, baseU
       if (build.error || !build.result) return { output: '', errors: diagnostics.length ? diagnostics : [String(build.error)], exitCode: null, binary: null };
       if (compileOnly) return { output: 'Compiled WASI WebAssembly.', errors: diagnostics, exitCode: 0, binary: build.result.bytes as Uint8Array };
       let delivered = false;
-      const result = await toolchain.execute(build.result, { stdin: () => { if (delivered || !input) return null; delivered = true; return input; }, files: checked.files.map((file) => ({ path: file.path, contents: file.content })) });
+      const result = await toolchain.execute(build.result, { stdin: () => { if (delivered || !input) return null; delivered = true; return input; }, files: checked.files.map((file) => ({ path: file.path, contents: file.content })), extraImports: context => createClangRobotImports(context, robotBridge) });
       return { output: [result.stdout, result.stderr].filter(Boolean).join(''), errors: diagnostics, exitCode: result.exitCode, binary: build.result.bytes as Uint8Array };
     });
   } finally { toolchain.dispose(); }

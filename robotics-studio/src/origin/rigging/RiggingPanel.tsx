@@ -11,7 +11,6 @@ import {splitMeshByPlane} from './splitMesh';
 import {extrudeSelectedFaces, moveSelectedFaces, pokeSelectedFaces, resizeFaceSelection, reverseSelectedFaces, smoothSelectedFaces, splitSelectedFaces, subdivideMesh} from './faceModeling';
 import {FaceSelectionPreview} from './FaceSelectionPreview';
 import {MeshEditHistory} from './meshEditHistory';
-import {paintSelectedTexture, paintTextureStroke, type TextureBrushPoint} from './texturePaint';
 import './rigging.css';
 
 type Loaded = {scene: THREE.Object3D; parts: RigidMeshPart[]; animationCount: number};
@@ -34,8 +33,6 @@ export function RiggingPanel() {
   const [selection,setSelection] = useState<Set<number>>(() => new Set()), [canUndo,setCanUndo] = useState(false), [canRedo,setCanRedo] = useState(false), [historyLimited,setHistoryLimited] = useState(false);
   const [move,setMove] = useState({x:'0',y:'0',z:'0'});
   const [smoothStrength,setSmoothStrength] = useState('0.25'), [extrudeDistance,setExtrudeDistance] = useState('0.01');
-  const [paintColor,setPaintColor] = useState('#ff6c0a'), [paintOpacity,setPaintOpacity] = useState('1');
-  const [textureBrush,setTextureBrush] = useState(false), [paintRadius,setPaintRadius] = useState('12');
   const historyRef = useRef<MeshEditHistory | null>(null);
   const clearUndo = () => { historyRef.current?.clear(); historyRef.current = null; setCanUndo(false); setCanRedo(false); setHistoryLimited(false); };
   const installEdit = (scene: THREE.Object3D, parent: THREE.Object3D, original: THREE.Mesh, pieces: THREE.Mesh[]) => {
@@ -158,28 +155,6 @@ export function RiggingPanel() {
       setMessage(mode === 'poke' ? 'Poked selected faces in the inspector. Apply to a visual to keep this edit.' : 'Reversed selected faces in the inspector. Apply to a visual to keep this edit.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not edit selected faces.'); }
   };
-  const paintTexture = () => {
-    const target = loaded?.parts.find(item => item.id === part)?.mesh;
-    if (!loaded || !target?.parent) return;
-    try {
-      if (!paintOpacity.trim()) throw new Error('Enter a paint opacity.');
-      const edited = paintSelectedTexture(target, selection, paintColor, Number(paintOpacity));
-      installEdit(loaded.scene, target.parent, target, [edited]);
-      setLoaded({ ...loaded, parts: findRigidMeshParts(loaded.scene) }); setPart(edited.uuid); setSelection(new Set());
-      setMessage('Painted selected UV faces in the inspector. Apply to a visual to keep this edit.');
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not paint the texture.'); }
-  };
-  const paintStroke = (points: TextureBrushPoint[]) => {
-    const target = loaded?.parts.find(item => item.id === part)?.mesh;
-    if (!loaded || !target?.parent || busy) return;
-    try {
-      if (!paintOpacity.trim() || !paintRadius.trim()) throw new Error('Enter brush opacity and radius.');
-      const edited = paintTextureStroke(target, points, paintColor, Number(paintOpacity), Number(paintRadius));
-      installEdit(loaded.scene, target.parent, target, [edited]);
-      setLoaded({ ...loaded, parts: findRigidMeshParts(loaded.scene) }); setPart(edited.uuid); setSelection(new Set());
-      setMessage('Painted a UV texture brush stroke in the inspector. Apply to a visual to keep this edit.');
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not paint the texture stroke.'); }
-  };
   const subdividePart = (smooth: boolean) => {
     const target = loaded?.parts.find(item => item.id === part)?.mesh;
     if (!loaded || !target?.parent) return;
@@ -278,21 +253,14 @@ export function RiggingPanel() {
       <label>Rigid part <select aria-label="Rigid mesh part" disabled={busy} value={part} onChange={e=>{setPart(e.target.value);setSelection(new Set());}}>{loaded.parts.map((p,i)=><option key={p.id} value={p.id}>{p.label} · {i+1}</option>)}</select></label>
       <details open={modelOpen} onToggle={e => setModelOpen(e.currentTarget.open)}><summary>Face modeling</summary>
         {modelOpen && loaded.parts.find(item => item.id === part) && <>
-          <p>{textureBrush ? 'Drag on the preview to paint. Disable texture brush mode to orbit or select.' : 'Click to brush-select faces. Drag to orbit, scroll to zoom; Shift-click subtracts. The brush selects through the mesh. Connected mode limits it to the hit surface by shared edges, but does not test visibility.'}</p>
-          <FaceSelectionPreview scene={loaded.scene} mesh={loaded.parts.find(item => item.id === part)!.mesh} selected={selection} radius={Number(radius)} subtract={subtract} connected={connectedBrush} textureBrush={textureBrush}
-            onStroke={paintStroke} onSelect={(faces, remove) => setSelection(previous => { const next = new Set(previous); faces.forEach(face => remove ? next.delete(face) : next.add(face)); return next; })} onError={setMessage} />
+          <p>Click to select faces. Drag to orbit, scroll to zoom; Shift-click subtracts. Connected mode limits selection to the hit surface.</p>
+          <FaceSelectionPreview scene={loaded.scene} mesh={loaded.parts.find(item => item.id === part)!.mesh} selected={selection} radius={Number(radius)} subtract={subtract} connected={connectedBrush} textureBrush={false} onStroke={() => {}}
+            onSelect={(faces, remove) => setSelection(previous => { const next = new Set(previous); faces.forEach(face => remove ? next.delete(face) : next.add(face)); return next; })} onError={setMessage} />
           <label>Brush radius (scene units) <input aria-label="Face brush radius" type="number" min="0.00001" max="10" step="0.01" value={radius} onChange={e => setRadius(e.target.value)} /></label>
           <label><input type="checkbox" checked={connectedBrush} onChange={e => setConnectedBrush(e.target.checked)} /> Connected brush (shared edges)</label>
           <label><input type="checkbox" checked={subtract} onChange={e => setSubtract(e.target.checked)} /> Subtract from selection</label>
           <p>{selection.size} faces selected</p>
           <div className="origin-model-actions"><button type="button" onClick={() => resizeSelection(false)} disabled={!selection.size || busy}>Grow selection</button><button type="button" onClick={() => resizeSelection(true)} disabled={!selection.size || busy}>Shrink selection</button></div>
-          <label><input type="checkbox" checked={textureBrush} disabled={busy} onChange={e => setTextureBrush(e.target.checked)} /> Texture brush mode (drag on preview)</label>
-          <label>Texture brush radius (pixels) <input aria-label="Texture brush radius" type="number" min="1" max="128" step="1" value={paintRadius} onChange={e => setPaintRadius(e.target.value)} /></label>
-          <p>Brush mode paints UV pixels on the visible hit surface; turn it off to orbit or select faces. UV overlaps also receive paint.</p>
-          <label>Texture paint color <input aria-label="Texture paint color" type="color" value={paintColor} onChange={e => setPaintColor(e.target.value)} /></label>
-          <label>Texture paint opacity <input aria-label="Texture paint opacity" type="number" min="0.01" max="1" step="0.05" value={paintOpacity} onChange={e => setPaintOpacity(e.target.value)} /></label>
-          <button type="button" onClick={paintTexture} disabled={!selection.size || busy}>Paint selected faces onto texture</button>
-          <p>Paints a copy of the base-color texture using UVs. Overlapping UV islands also change. Single material and untransformed UV0 textures only.</p>
           <div className="origin-model-actions"><button type="button" onClick={() => editSelectedTopology('poke')} disabled={!selection.size || busy}>Poke selected faces</button><button type="button" onClick={() => editSelectedTopology('reverse')} disabled={!selection.size || busy}>Reverse selected faces</button></div>
           <p>Poke splits each selected triangle at its center. Reverse flips its winding; faces may disappear when viewed from the original side.</p>
           <div className="origin-model-actions"><button type="button" onClick={() => subdividePart(false)} disabled={busy}>Subdivide whole part</button><button type="button" onClick={() => subdividePart(true)} disabled={busy}>Smooth subdivide whole part</button></div>
@@ -304,7 +272,7 @@ export function RiggingPanel() {
           <div className="origin-model-move">{(['x','y','z'] as const).map(axis => <label key={axis}>{axis.toUpperCase()} <input aria-label={`Move faces ${axis.toUpperCase()}`} type="number" step="0.01" value={move[axis]} onChange={e => setMove({...move, [axis]:e.target.value})} /></label>)}<button type="button" onClick={moveFaces} disabled={!selection.size || busy}>Move faces</button></div>
           <p>Moves are in mesh-local units. Shared vertices also move neighboring faces; normals are recomputed.</p>
           <div className="origin-model-actions"><button type="button" onClick={() => setSelection(new Set())} disabled={!selection.size}>Clear selection</button><button type="button" onClick={() => splitSelection()} disabled={!selection.size || busy}>Separate selected faces</button><button type="button" onClick={() => splitSelection(true)} disabled={!selection.size || busy}>Delete selected faces</button><button type="button" onClick={() => stepHistory()} disabled={!canUndo || busy}>Undo last edit</button><button type="button" onClick={() => stepHistory(true)} disabled={!canRedo || busy}>Redo last edit</button></div>
-          <p>Inspector history holds up to eight edits within a 256 MB mesh and paint-texture budget. Undo does not revert an already-applied robot visual.</p>{historyLimited && <p role="alert">This edit exceeded the history budget and cannot be undone in the inspector.</p>}
+          <p>Inspector history holds up to eight edits within a 256 MB mesh and texture budget. Undo does not revert an already-applied robot visual.</p>{historyLimited && <p role="alert">This edit exceeded the history budget and cannot be undone in the inspector.</p>}
         </>}
       </details>
       <label>Cut axis (GLB scene) <select aria-label="Cut axis" value={cutAxis} onChange={e=>setCutAxis(e.target.value as 'x'|'y'|'z')}><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>

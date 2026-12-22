@@ -165,6 +165,7 @@
     "@jsquash/oxipng": "^2.3.0",
     "@live-codes/clang-wasm": "0.3.0",
     "@live-codes/wasm-rustc": "0.1.0",
+    "@moerat/liquid-glass": "0.1.0",
     "@monaco-editor/react": "^4.7.0",
     "@mujoco/mujoco": "^4.2.0",
     "@react-three/drei": "^10.7.7",

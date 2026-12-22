@@ -41,6 +41,8 @@ import { TreeEditorSidebarHeader } from './tree-editor/TreeEditorSidebarHeader';
 import { useTreeEditorLayout } from './tree-editor/useTreeEditorLayout';
 import { TreeEditorStructureSection } from './tree-editor/TreeEditorStructureSection';
 
+const LazyCodeWorkspace = React.lazy(() => import('@/origin/lab/CodeWorkspace'));
+
 const LazyFileTreeContextMenu = React.lazy(async () => ({
   default: (await import('./FileTreeContextMenu')).FileTreeContextMenu,
 }));
@@ -578,8 +580,11 @@ export const TreeEditor: React.FC<TreeEditorProps> = ({
     onAddChild({ type: 'link', componentId: activeComponent.id, entityId: targetId });
   }, [activeComponent, onAddChild, workspace.components, workspaceSelection]);
 
-  const [hierarchyTab, setHierarchyTab] = React.useState<'structure' | 'layers'>('structure');
-  const actualWidth = collapsed ? 0 : width;
+  const [layersOpen, setLayersOpen] = useState(false), [codeOpen, setCodeOpen] = useState(false);
+  const [codeMounted, setCodeMounted] = useState(false);
+  const tool = useWorkbenchStore(state => state.tool);
+  useEffect(() => { if (tool === 'code') { setCodeMounted(true); setCodeOpen(true); if (collapsed) onToggle?.(); useWorkbenchStore.getState().close(); } }, [tool, collapsed, onToggle]);
+  const actualWidth = collapsed ? '0px' : codeOpen ? 'min(760px, calc(100vw - 40px))' : `${width}px`;
   const shouldFileBrowserFillSpace = false;
   const canDeleteAllLibraryFiles = Boolean(onDeleteAllLibraryFiles && availableFiles.length > 0);
 
@@ -588,9 +593,9 @@ export const TreeEditor: React.FC<TreeEditorProps> = ({
       ref={sidebarRef}
       className={`origin-tree-glass @container bg-element-bg dark:bg-panel-bg border-r border-border-black flex flex-col h-full shrink-0 z-20 relative ${isDragging ? '' : 'transition-[width,min-width,flex] duration-200 ease-out'}`}
       style={{
-        width: `${actualWidth}px`,
-        minWidth: `${actualWidth}px`,
-        flex: `0 0 ${actualWidth}px`,
+        width: actualWidth,
+        minWidth: actualWidth,
+        flex: `0 0 ${actualWidth}`,
         overflow: 'visible',
       }}
     >
@@ -601,10 +606,9 @@ export const TreeEditor: React.FC<TreeEditorProps> = ({
         expandTitle={t.structure}
       />
 
-      {!collapsed && (
-        <div ref={contentRef} className="flex flex-col h-full overflow-hidden w-full relative">
-          <nav className="origin-hierarchy-tabs" aria-label="Hierarchy sections"><button type="button" aria-pressed={hierarchyTab === 'structure'} onClick={() => setHierarchyTab('structure')}>Hierarchy</button><button type="button" aria-pressed={hierarchyTab === 'layers'} onClick={() => setHierarchyTab('layers')}>Layers</button><button type="button" onClick={() => useWorkbenchStore.getState().open('code')}>Code</button></nav>
-          {hierarchyTab === 'layers' ? <LayersPanel readOnly={isReadOnly} /> : <>
+      <div ref={contentRef} hidden={collapsed} className={`flex flex-col h-full overflow-hidden w-full relative${collapsed ? ' !hidden' : ''}`}>
+          <nav className="origin-hierarchy-tabs" aria-label="Hierarchy tools"><strong>Hierarchy</strong><button type="button" aria-pressed={layersOpen} onClick={() => setLayersOpen(value => !value)}>Layers</button><button type="button" aria-pressed={codeOpen} onClick={() => { setCodeMounted(true); setCodeOpen(value => !value); }}>Code</button></nav>
+          <div className={`origin-hierarchy-structure${layersOpen || codeOpen ? ' origin-hierarchy-structure--split' : ''}`}>
           <TreeEditorFileBrowserPanel
             isOpen={isFileBrowserOpen}
             isDragging={isDragging}
@@ -703,9 +707,10 @@ export const TreeEditor: React.FC<TreeEditorProps> = ({
               isReadOnly={isReadOnly}
             />
           </div>
-          </>}
+          </div>
+          {layersOpen && <div className="origin-hierarchy-layers"><LayersPanel readOnly={isReadOnly} /></div>}
+          {codeMounted && <div className="origin-hierarchy-code origin-lab-content" hidden={!codeOpen} aria-label="Hierarchy code editor"><React.Suspense fallback={<p>Loading editor…</p>}><LazyCodeWorkspace robot={activeComponent.robot} componentId={activeComponent.id} readOnly={isReadOnly} embedded /></React.Suspense></div>}
         </div>
-      )}
 
       {!collapsed && (
         <button
