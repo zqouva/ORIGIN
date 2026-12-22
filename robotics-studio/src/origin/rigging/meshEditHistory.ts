@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isPaintMaterial, isPaintTexture } from './texturePaint';
 
 export type MeshEdit = { parent: THREE.Object3D; original: THREE.Mesh; pieces: THREE.Mesh[] };
 
@@ -47,19 +48,36 @@ export class MeshEditHistory {
       if (geometry.index) bytes += geometry.index.array.byteLength;
       for (const attribute of Object.values(geometry.attributes)) bytes += attribute instanceof THREE.InterleavedBufferAttribute ? attribute.data.array.byteLength : attribute.array.byteLength;
     }
+    const textures = new Set<THREE.Texture>();
+    for (const edit of [...this.done, ...this.undone]) for (const mesh of [edit.original, ...edit.pieces]) for (const material of materialList(mesh)) {
+      for (const texture of materialTextures(material)) if (isPaintTexture(texture)) textures.add(texture);
+    }
+    for (const texture of textures) { const image = texture.image as {width?: number; height?: number} | undefined; bytes += (image?.width ?? 0) * (image?.height ?? 0) * 4; }
     return bytes;
   }
 
   private release(discarded: MeshEdit[]): void {
-    const protectedGeometries = new Set<THREE.BufferGeometry>();
-    this.scene.traverse(object => {
-      const geometry = (object as THREE.Mesh).geometry;
-      if (geometry instanceof THREE.BufferGeometry) protectedGeometries.add(geometry);
-    });
-    for (const edit of [...this.done, ...this.undone]) for (const mesh of [edit.original, ...edit.pieces]) protectedGeometries.add(mesh.geometry);
-    const released = new Set<THREE.BufferGeometry>();
+    const protectedGeometries = new Set<THREE.BufferGeometry>(), protectedMaterials = new Set<THREE.Material>(), protectedTextures = new Set<THREE.Texture>();
+    const protect = (mesh: THREE.Mesh) => {
+      if (mesh.geometry instanceof THREE.BufferGeometry) protectedGeometries.add(mesh.geometry);
+      for (const material of materialList(mesh)) { protectedMaterials.add(material); for (const texture of materialTextures(material)) protectedTextures.add(texture); }
+    };
+    this.scene.traverse(object => protect(object as THREE.Mesh));
+    for (const edit of [...this.done, ...this.undone]) for (const mesh of [edit.original, ...edit.pieces]) protect(mesh);
+    const released = new Set<THREE.BufferGeometry>(), releasedMaterials = new Set<THREE.Material>(), releasedTextures = new Set<THREE.Texture>();
     for (const edit of discarded) for (const mesh of [edit.original, ...edit.pieces]) {
       if (!protectedGeometries.has(mesh.geometry) && !released.has(mesh.geometry)) { released.add(mesh.geometry); mesh.geometry.dispose(); }
+      for (const material of materialList(mesh)) {
+        for (const texture of materialTextures(material)) if (isPaintTexture(texture) && !protectedTextures.has(texture) && !releasedTextures.has(texture)) { releasedTextures.add(texture); texture.dispose(); }
+        if (isPaintMaterial(material) && !protectedMaterials.has(material) && !releasedMaterials.has(material)) { releasedMaterials.add(material); material.dispose(); }
+      }
     }
   }
+}
+
+function materialList(mesh: THREE.Mesh): THREE.Material[] {
+  return Array.isArray(mesh.material) ? mesh.material : mesh.material instanceof THREE.Material ? [mesh.material] : [];
+}
+function materialTextures(material: THREE.Material): THREE.Texture[] {
+  return Object.values(material).filter((value): value is THREE.Texture => value instanceof THREE.Texture);
 }
