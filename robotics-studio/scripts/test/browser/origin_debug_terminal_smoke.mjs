@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import puppeteer from 'puppeteer';
+const temp = await mkdtemp(path.join(tmpdir(), 'origin-snippets-'));
+const packPath = path.join(temp, 'snippets.json');
+await writeFile(packPath, JSON.stringify({format:'origin-snippets',version:1,name:'Test snippets',snippets:[{name:'Debug marker',language:'python',text:'\nprint("snippet works")\n'},{name:'C only',language:'c',text:'int x;'}]}));
+const browser = await puppeteer.launch({headless:true, executablePath:process.env.ORIGIN_BROWSER_EXECUTABLE, args:process.env.ORIGIN_BROWSER_ARGS ? JSON.parse(process.env.ORIGIN_BROWSER_ARGS) : ['--no-sandbox','--disable-dev-shm-usage']});
+try {
+  const page = await browser.newPage(), errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => dialog.accept());
+  await page.setViewport({width:1360,height:900});
+  await page.goto(process.env.ORIGIN_STUDIO_URL || 'http://127.0.0.1:3000/', {waitUntil:'domcontentloaded',timeout:120000});
+  await page.waitForSelector('.origin-hierarchy-tabs', {timeout:120000});
+  await page.click('.origin-hierarchy-tabs button:nth-child(3)');
+  await page.waitForSelector('.origin-code-layout', {timeout:120000});
+  const click = label => page.evaluate(text => { const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === text); if (!button || button.disabled) throw Error(`Missing or disabled ${text}`); button.click(); }, label);
+  await click('Plain editor');
+  await page.select('[aria-label="Programming language"]', 'python');
+  await page.evaluate(() => { document.querySelector('.origin-terminal').open = true; document.querySelector('.origin-debug-panel').open = true; });
+  const command = async text => { await page.type('[aria-label="Terminal command"]', text); await page.keyboard.press('Enter'); };
+  await command('ls');
+  await page.waitForFunction(() => document.querySelector('.origin-terminal')?.textContent.includes('motion_math.py'));
+  await command('cat main.py');
+  await page.waitForFunction(() => document.querySelector('.origin-terminal')?.textContent.includes('from motion_math import twice'));
+  assert.equal(await page.evaluate(() => crossOriginIsolated), true, 'debugger requires cross origin isolation');
+  await page.select('[aria-label="Project file"]', 'motion_math.py');
+  await page.click('[aria-label="Breakpoint line"]', {clickCount:3}); await page.keyboard.press('Backspace'); await page.keyboard.type('2');
+  await click('Add breakpoint');
+  await click('Start Python debug');
+  try { await page.waitForFunction(() => document.querySelector('.origin-debug-panel')?.textContent.includes('Paused at main.py:1'), {timeout:120000}); }
+  catch (error) { console.error('Debug UI:', await page.$eval('.origin-debug-panel', el => el.textContent), 'output:', await page.$$eval('pre', nodes => nodes.map(node => node.textContent)), errors); throw error; }
+  await click('Step into');
+  await page.waitForFunction(() => document.querySelector('.origin-debug-panel')?.textContent.includes('Paused at motion_math.py:1'), {timeout:30000});
+  await click('Continue');
+  await page.waitForFunction(() => document.querySelector('.origin-debug-panel')?.textContent.includes('Paused at motion_math.py:2'), {timeout:30000});
+  assert.match(await page.$eval('.origin-debug-panel', el => el.textContent), /value = 21/);
+  await click('Continue');
+  await page.waitForFunction(() => [...document.querySelectorAll('pre')].some(el => el.textContent.includes('value: 42')), {timeout:30000});
+  await page.evaluate(() => { [...document.querySelectorAll('details')].find(el => el.textContent.includes('Extensions · snippet packs')).open = true; });
+  await (await page.$('[aria-label="Open snippet pack"]')).uploadFile(packPath);
+  await page.waitForFunction(() => document.body.textContent.includes('Debug marker'));
+  assert.ok(!await page.evaluate(() => [...document.querySelectorAll('li')].some(el => el.textContent.includes('C only'))));
+  await click('Append to file');
+  assert.match(await page.$eval('textarea[aria-label="Source code"]', el => el.value), /snippet works/);
+  await page.setViewport({width:390,height:844});
+  const widths = await page.evaluate(() => ({page:document.documentElement.scrollWidth, screen:window.innerWidth}));
+  assert.ok(widths.page <= widths.screen, `Mobile overflow ${JSON.stringify(widths)}`);
+  assert.deepEqual(errors, []);
+  console.log('Project terminal, Python debugging and declarative snippet packs passed.');
+} finally { await browser.close(); await rm(temp, {recursive:true,force:true}); }

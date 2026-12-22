@@ -5,7 +5,9 @@
 import type { PyodideInterface } from 'pyodide';
 import { validateCodeProject, type CodeProject } from './codeProject';
 
-export async function runPythonProject(python: PyodideInterface, project: CodeProject, input: string) {
+export type PythonDebugBridge = { should_pause: (path: string, line: number) => boolean; pause: (path: string, line: number, state: string) => void };
+
+export async function runPythonProject(python: PyodideInterface, project: CodeProject, input: string, debug?: PythonDebugBridge) {
   const checked = validateCodeProject(project);
   if (checked.language !== 'python') throw new Error('Select a Python project.');
   if (checked.pythonWat) {
@@ -29,5 +31,28 @@ export async function runPythonProject(python: PyodideInterface, project: CodePr
   python.setStdin({ read: (target) => { const length = Math.min(target.length, bytes.length - offset); target.set(bytes.subarray(offset, offset + length)); offset += length; return length; } });
   python.FS.chdir('/origin-project');
   const filename = `/origin-project/${checked.entry}`, dir = filename.slice(0, filename.lastIndexOf('/'));
-  await python.runPythonAsync(`import sys, runpy\nsys.path.insert(0, ${JSON.stringify('/origin-project')})\nsys.path.insert(0, ${JSON.stringify(dir)})\nrunpy.run_path(${JSON.stringify(filename)}, run_name='__main__')`);
+  if (debug) python.registerJsModule('origin_debug', debug);
+  const traceSetup = debug ? `
+import json, origin_debug
+def _origin_trace(frame, event, arg):
+    name = frame.f_code.co_filename
+    if event == 'line' and name.startswith('/origin-project/') and origin_debug.should_pause(name, frame.f_lineno):
+        values = {}
+        for key, value in list(frame.f_locals.items())[:40]:
+            try:
+                values[str(key)[:80]] = repr(value)[:160] if type(value) in (str, int, float, bool, type(None)) else '<' + type(value).__name__[:80] + '>'
+            except Exception:
+                values[str(key)[:80]] = '<unavailable>'
+        stack = []
+        current = frame
+        while current is not None and len(stack) < 30:
+            path = current.f_code.co_filename
+            if path.startswith('/origin-project/'):
+                stack.append({'path': path, 'line': current.f_lineno, 'function': current.f_code.co_name[:80]})
+            current = current.f_back
+        origin_debug.pause(name, frame.f_lineno, json.dumps({'locals': values, 'stack': stack}))
+    return _origin_trace
+sys.settrace(_origin_trace)
+` : '';
+  await python.runPythonAsync(`import sys, runpy\nsys.path.insert(0, ${JSON.stringify('/origin-project')})\nsys.path.insert(0, ${JSON.stringify(dir)})\n${traceSetup}\ntry:\n    runpy.run_path(${JSON.stringify(filename)}, run_name='__main__')\nfinally:\n    sys.settrace(None)`);
 }
