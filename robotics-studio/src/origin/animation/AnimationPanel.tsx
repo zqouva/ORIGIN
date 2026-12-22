@@ -5,6 +5,8 @@ import { useAssetsStore } from '@/store/assetsStore';
 import { ANIMATION_PATH, capturePose, interpolate, readAnimation, retimeFrame, setKeyValue, type Animation, type Frame } from './animation';
 import { useAnimationPreview } from './animationPreview';
 import './animation.css';
+import type { Curve } from './blenderEasing';
+import blenderLicense from '../../../third_party/blender-easing/LICENSE?raw';
 import { useWorkbenchStore } from '../workbench/workbenchStore';
 import { buildMotion, defaultProfile, ROLES, type MotionProfile, type Role } from './procedural';
 import { analyzeTopology } from '../sutura/robotBoundary';
@@ -63,7 +65,8 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
     const t = Number(captureTime), pose = capturePose(robot, motion);
     if (!Number.isFinite(t) || t < 0 || t > 3600 || !captureTime.trim()) { setMessage('Enter a time from 0 to 3600 seconds.'); return; }
     if (!Object.keys(pose).length) { setMessage('This model has no supported single-axis joints.'); return; }
-    const frames = [...animation.frames.filter(f => f.time !== t), { time: t, pose }].sort((a,b) => a.time - b.time);
+    const previous = animation.frames.find(f => f.time === t);
+    const frames = [...animation.frames.filter(f => f.time !== t), { time: t, pose, ...(previous?.interpolation ? { interpolation: previous.interpolation } : {}) }].sort((a,b) => a.time - b.time);
     if (frames.length > 100) { setMessage('Maximum 100 keyframes.'); return; }
     stop(); save(frames); setSelected(t); setSelectedJoint(null); timeRef.current = t; setTime(t); setMessage(`Captured pose at ${t.toFixed(2)} s.`);
   };
@@ -125,7 +128,7 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
         <div className="origin-animation-frames">{animation.frames.map(frame => <span key={frame.time} style={{ left: `${end ? frame.time / end * 100 : 0}%` }}><button type="button" className={selected === frame.time ? 'selected' : ''} aria-label={`Select keyframe ${frame.time} seconds`} title={`${frame.time.toFixed(2)}s`} onClick={() => { stop(); seek(frame.time); setSelected(frame.time); setSelectedJoint(null); setCaptureTime(String(frame.time)); }}>{frame.time.toFixed(2)}s</button></span>)}</div>
       </div>
       <div className="origin-channel-tracks" aria-label="Joint keyframe tracks">
-        <div className="origin-channel-heading">Joint tracks <small>Linear interpolation · values in radians or meters</small></div>
+        <div className="origin-channel-heading">Joint tracks <small>Values in radians or meters</small></div>
         {!channels.length && <p>Capture a pose to create joint tracks.</p>}
         {channels.map(id => <div className="origin-channel-row" key={id}>
           <span title={robot.joints[id]?.name || id}>{robot.joints[id]?.name || id}</span>
@@ -133,8 +136,9 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
         </div>)}
       </div>
       {hasSelectedChannel && <div className="origin-animation-row origin-channel-editor"><label>Joint value <input aria-label="Joint key value" type="number" step="any" value={jointValue} onChange={e => setJointValue(e.target.value)} /></label><button type="button" onClick={updateChannel}>Update joint key</button><small>Updates this channel at the selected pose key.</small></div>}
+      {selectedFrame && <div className="origin-animation-row"><label>Interpolation to next key <select aria-label="Keyframe interpolation" value={selectedFrame.interpolation ?? 'linear'} onChange={event => { const interpolation = event.target.value as Curve; stop(); save(animation.frames.map(frame => frame.time === selected ? {...frame, interpolation} : frame)); setMessage('Interpolation updated. Save the project to keep it.'); }}><option value="linear">Linear</option><option value="constant">Constant</option><option value="cubic-in">Cubic ease in</option><option value="cubic-out">Cubic ease out</option><option value="cubic-in-out">Cubic ease in/out</option><option value="bounce-in">Bounce ease in</option><option value="bounce-out">Bounce ease out</option><option value="bounce-in-out">Bounce ease in/out</option></select></label><small>Applies to all joints on this pose key.</small></div>}
       <div className="origin-animation-row origin-selected-key"><span>{selected === null ? 'Select a keyframe to edit' : `Keyframe ${selected.toFixed(2)}s`}</span><button type="button" disabled={selected === null} onClick={() => { stop(); save(animation.frames.filter(f => f.time !== selected)); setSelected(null); }}>Delete key</button></div>
-      <p role="status">{message || 'Save the project to keep your keyframes.'}</p>
+      <p role="status">{message || 'Save the project to keep your keyframes.'}</p><details><summary>Blender easing license</summary><pre style={{whiteSpace:'pre-wrap'}}>{blenderLicense}</pre></details>
     </section>}
   </div>;
 }

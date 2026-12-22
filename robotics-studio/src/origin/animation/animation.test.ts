@@ -38,3 +38,13 @@ test('editing a joint key preserves other channels and does not add missing keys
   assert.throws(() => setKeyValue(frames, 1, 'knee', 3), /keyed joint/);
   assert.throws(() => setKeyValue(frames, 0, 'elbow', Infinity), /finite/);
 });
+
+test('Blender cubic and bounce curves persist and control the outgoing pose segment', () => {
+  const frames = [{time:0, pose:{joint:0}, interpolation:'cubic-in' as const}, {time:2, pose:{joint:8}}];
+  assert.equal(interpolate(frames, 1).joint, 1);
+  assert.equal(interpolate([{...frames[0],interpolation:'constant'},frames[1]], 1).joint, 0);
+  assert.equal(interpolate([{...frames[0],interpolation:'constant'},frames[1]], 2).joint, 8);
+  assert.equal(interpolate([{...frames[0],interpolation:'bounce-out'},frames[1]], 1).joint, 6.125);
+  assert.deepEqual(readAnimation(JSON.stringify({version:1,frames})).frames, frames);
+  assert.equal(readAnimation(JSON.stringify({version:1,frames:[{...frames[0],interpolation:'invalid'}]})).frames.length, 0);
+});

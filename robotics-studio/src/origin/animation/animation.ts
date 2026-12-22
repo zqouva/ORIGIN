@@ -1,10 +1,11 @@
 import { JointType, type RobotData } from '@/types';
 import type { ViewerJointMotionStateValue } from '@/shared/components/3d/robot/types';
 import { validProfile, type MotionProfile } from './procedural';
+import { curves, ease, type Curve } from './blenderEasing';
 
 export const ANIMATION_PATH = 'origin/animation.json';
 export type Pose = Record<string, number>;
-export type Frame = { time: number; pose: Pose };
+export type Frame = { time: number; pose: Pose; interpolation?: Curve };
 export type Animation = { version: 1; frames: Frame[]; profile?: MotionProfile };
 const empty = (): Animation => ({ version: 1, frames: [] });
 export function readAnimation(text: string | undefined): Animation {
@@ -17,6 +18,7 @@ export function readAnimation(text: string | undefined): Animation {
     let last = -1;
     for (const frame of a.frames) {
       if (!frame || !Number.isFinite(frame.time) || frame.time < 0 || frame.time > 3600 || frame.time <= last || !frame.pose || typeof frame.pose !== 'object' || Array.isArray(frame.pose) || Object.keys(frame.pose).length > 1000 || Object.values(frame.pose).some(n => typeof n !== 'number' || !Number.isFinite(n))) return empty();
+      if (frame.interpolation !== undefined && !curves.includes(frame.interpolation)) return empty();
       last = frame.time;
     }
     return { version: 1, frames: a.frames, ...(validProfile(a.profile) ? { profile: a.profile } : {}) };
@@ -43,7 +45,7 @@ export function interpolate(frames: Frame[], time: number, baseline: Pose = {}):
   if (time >= last.time) return fullPose(last);
   const index = frames.findIndex(frame => frame.time >= time);
   const a = fullPose(frames[index - 1]), b = fullPose(frames[index]);
-  const t = (time - frames[index - 1].time) / (frames[index].time - frames[index - 1].time);
+  const t = ease(frames[index - 1].interpolation ?? 'linear', (time - frames[index - 1].time) / (frames[index].time - frames[index - 1].time));
   return Object.fromEntries([...ids].map(id => [id, a[id] + (b[id] - a[id]) * t]));
 }
 
