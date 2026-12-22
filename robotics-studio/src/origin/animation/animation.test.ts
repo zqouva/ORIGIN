@@ -29,3 +29,12 @@ test('retiming preserves poses, orders keys and never overwrites another key', a
   assert.throws(() => retimeFrame(frames, 2, NaN), /Enter a time/);
   assert.throws(() => retimeFrame(frames, 3, 1), /Select a keyframe/);
 });
+
+test('editing a joint key preserves other channels and does not add missing keys', async () => {
+  const { setKeyValue } = await import('./animation');
+  const frames = [{time: 0, pose: { elbow: 0, knee: 2 }}, {time: 1, pose: { elbow: 1 }}];
+  assert.deepEqual(setKeyValue(frames, 0, 'elbow', 0.5), [{time: 0, pose: {elbow: 0.5, knee: 2}}, frames[1]]);
+  assert.equal(frames[0].pose.elbow, 0);
+  assert.throws(() => setKeyValue(frames, 1, 'knee', 3), /keyed joint/);
+  assert.throws(() => setKeyValue(frames, 0, 'elbow', Infinity), /finite/);
+});

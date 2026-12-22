@@ -1,3 +1,5 @@
+import { LayersPanel } from '@/origin/layers/LayersPanel';
+import { useWorkbenchStore } from '@/origin/workbench/workbenchStore';
 /**
  * TreeEditor - Robot tree structure editor with file browser
  * Features: File tree, robot structure tree, link/joint management
@@ -576,6 +578,7 @@ export const TreeEditor: React.FC<TreeEditorProps> = ({
     onAddChild({ type: 'link', componentId: activeComponent.id, entityId: targetId });
   }, [activeComponent, onAddChild, workspace.components, workspaceSelection]);
 
+  const [hierarchyTab, setHierarchyTab] = React.useState<'structure' | 'layers'>('structure');
   const actualWidth = collapsed ? 0 : width;
   const shouldFileBrowserFillSpace = false;
   const canDeleteAllLibraryFiles = Boolean(onDeleteAllLibraryFiles && availableFiles.length > 0);
@@ -600,6 +603,8 @@ export const TreeEditor: React.FC<TreeEditorProps> = ({
 
       {!collapsed && (
         <div ref={contentRef} className="flex flex-col h-full overflow-hidden w-full relative">
+          <nav className="origin-hierarchy-tabs" aria-label="Hierarchy sections"><button type="button" aria-pressed={hierarchyTab === 'structure'} onClick={() => setHierarchyTab('structure')}>Hierarchy</button><button type="button" aria-pressed={hierarchyTab === 'layers'} onClick={() => setHierarchyTab('layers')}>Layers</button><button type="button" onClick={() => useWorkbenchStore.getState().open('code')}>Code</button></nav>
+          {hierarchyTab === 'layers' ? <LayersPanel readOnly={isReadOnly} /> : <>
           <TreeEditorFileBrowserPanel
             isOpen={isFileBrowserOpen}
             isDragging={isDragging}
@@ -698,6 +703,7 @@ export const TreeEditor: React.FC<TreeEditorProps> = ({
               isReadOnly={isReadOnly}
             />
           </div>
+          </>}
         </div>
       )}
 

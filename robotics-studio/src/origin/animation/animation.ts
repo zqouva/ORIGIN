@@ -55,3 +55,11 @@ export function retimeFrame(frames: Frame[], from: number, to: number): Frame[] 
   if (to !== from && frames.some(f => f.time === to)) throw new Error('A keyframe already exists at that time.');
   return frames.map(f => f === frame ? { ...f, time: to } : f).sort((a, b) => a.time - b.time);
 }
+
+/** Change one explicitly keyed channel without mutating or inventing other keys. */
+export function setKeyValue(frames: Frame[], time: number, joint: string, value: number): Frame[] {
+  if (!Number.isFinite(value)) throw new Error('Enter a finite joint value.');
+  const frame = frames.find(item => item.time === time);
+  if (!frame || !Object.hasOwn(frame.pose, joint)) throw new Error('Select a keyed joint first.');
+  return frames.map(item => item === frame ? { ...item, pose: { ...item.pose, [joint]: value } } : item);
+}

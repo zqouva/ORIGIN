@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RobotData, RobotFile } from '@/types';
 import type { ViewerJointMotionStateValue } from '@/shared/components/3d/robot/types';
 import { useAssetsStore } from '@/store/assetsStore';
-import { ANIMATION_PATH, capturePose, interpolate, readAnimation, retimeFrame, type Animation, type Frame } from './animation';
+import { ANIMATION_PATH, capturePose, interpolate, readAnimation, retimeFrame, setKeyValue, type Animation, type Frame } from './animation';
 import { useAnimationPreview } from './animationPreview';
 import './animation.css';
 import { useWorkbenchStore } from '../workbench/workbenchStore';
@@ -20,6 +20,10 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
   const [time, setTime] = useState(0), [captureTime, setCaptureTime] = useState('0');
   const [message, setMessage] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
+  const robotRef = useRef(robot); robotRef.current = robot;
+  const storedRef = useRef(stored); storedRef.current = stored;
+  const [selectedJoint, setSelectedJoint] = useState<string | null>(null);
+  const [jointValue, setJointValue] = useState('');
   const ownWrite = useRef(stored), timeRef = useRef(0), playingRef = useRef(false), previousMotion = useRef(motion);
   const framesRef = useRef(animation.frames); framesRef.current = animation.frames;
   const baseline = capturePose(robot, motion);
@@ -29,9 +33,9 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
   const stop = useCallback(() => { playingRef.current = false; setPlaying(false); setPreview(null); }, [setPreview]);
   useEffect(() => {
     if (stored === ownWrite.current) return;
-    ownWrite.current = stored; const incoming = readAnimation(stored); setAnimation(incoming); setProfile(incoming.profile ?? defaultProfile(robot)); stop(); timeRef.current = 0; setTime(0); setCaptureTime('0'); setSelected(null); setMessage('');
+    ownWrite.current = stored; const incoming = readAnimation(stored); setAnimation(incoming); setProfile(incoming.profile ?? defaultProfile(robotRef.current)); stop(); timeRef.current = 0; setTime(0); setCaptureTime('0'); setSelected(null); setSelectedJoint(null); setMessage('');
   }, [stored, stop]);
-  useEffect(() => { stop(); if (!stored) setProfile(defaultProfile(robot)); }, [document, stop]);
+  useEffect(() => { stop(); if (!storedRef.current) setProfile(defaultProfile(robotRef.current)); }, [document, stop]);
   useEffect(() => { if (!open) stop(); }, [open, stop]);
   // Moving a workspace joint exits preview so the sliders remain authoritative.
   useEffect(() => { if (previousMotion.current !== motion) { previousMotion.current = motion; if (useAnimationPreview.getState().pose) stop(); } }, [motion, stop]);
@@ -61,7 +65,7 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
     if (!Object.keys(pose).length) { setMessage('This model has no supported single-axis joints.'); return; }
     const frames = [...animation.frames.filter(f => f.time !== t), { time: t, pose }].sort((a,b) => a.time - b.time);
     if (frames.length > 100) { setMessage('Maximum 100 keyframes.'); return; }
-    stop(); save(frames); setSelected(t); timeRef.current = t; setTime(t); setMessage(`Captured pose at ${t.toFixed(2)} s.`);
+    stop(); save(frames); setSelected(t); setSelectedJoint(null); timeRef.current = t; setTime(t); setMessage(`Captured pose at ${t.toFixed(2)} s.`);
   };
   const demo = () => {
     const start = capturePose(robot, motion), ids = Object.keys(start);
@@ -77,7 +81,7 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
       if (selected === null || !captureTime.trim()) throw new Error('Select a keyframe and enter its new time.');
       const next = Number(captureTime);
       const frames = retimeFrame(animation.frames, selected, next);
-      stop(); save(frames); setSelected(next); timeRef.current = next; setTime(next);
+      stop(); save(frames); setSelected(next); setSelectedJoint(null); timeRef.current = next; setTime(next);
       setPreview(interpolate(frames, next, baselineRef.current)); setMessage(`Keyframe moved to ${next.toFixed(2)} s.`);
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not move keyframe.'); }
   };
@@ -85,11 +89,26 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
     try {
       const frames = buildMotion(robot, capturePose(robot, motion), profile);
       if (animation.frames.length && !window.confirm('Replace the current keyframes with this pattern?')) return;
-      stop(); save(frames); setSelected(null); timeRef.current = 0; setTime(0); setMessage('Motion generated. Press Play.');
+      stop(); save(frames); setSelected(null); setSelectedJoint(null); timeRef.current = 0; setTime(0); setMessage('Motion generated. Press Play.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not generate motion.'); }
+  };
+  const selectChannel = (frame: Frame, joint: string) => {
+    stop(); seek(frame.time); setSelected(frame.time); setCaptureTime(String(frame.time));
+    setSelectedJoint(joint); setJointValue(String(frame.pose[joint]));
+  };
+  const updateChannel = () => {
+    try {
+      if (selected === null || selectedJoint === null || !jointValue.trim()) throw new Error('Select a keyed joint and enter a value.');
+      const frames = setKeyValue(animation.frames, selected, selectedJoint, Number(jointValue));
+      stop(); save(frames); setPreview(interpolate(frames, selected, baselineRef.current));
+      setMessage('Joint key updated. Save the project to keep it.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not update key.'); }
   };
   const seek = (next: number) => { timeRef.current = next; setTime(next); setPreview(interpolate(animation.frames, next, baselineRef.current)); };
   const end = animation.frames.at(-1)?.time ?? 0;
+  const channels = [...new Set(animation.frames.flatMap(frame => Object.keys(frame.pose)))];
+  const selectedFrame = animation.frames.find(frame => frame.time === selected);
+  const hasSelectedChannel = !!(selectedFrame && selectedJoint && Object.hasOwn(selectedFrame.pose, selectedJoint));
   return <div className="origin-animation-container">
     {open && <section className="origin-animation-panel" aria-label="Animation editor">
       <header><strong>Animation</strong><button type="button" aria-label="Close animation" onClick={() => { stop(); close(); }}>×</button></header>
@@ -103,8 +122,17 @@ export function AnimationPanel({ robot, motion, document }: { robot: RobotData; 
       <div className="origin-timeline" aria-label="Keyframe timeline">
         <div className="origin-timeline-ruler"><span>0s</span><span>{end.toFixed(2)}s</span></div>
         <input aria-label="Animation timeline" type="range" min="0" max={end || 1} step="0.01" disabled={!animation.frames.length} value={Math.min(time,end || 1)} onChange={e => { if (playing) stop(); seek(Number(e.target.value)); }} />
-        <div className="origin-animation-frames">{animation.frames.map(frame => <span key={frame.time} style={{ left: `${end ? frame.time / end * 100 : 0}%` }}><button type="button" className={selected === frame.time ? 'selected' : ''} aria-label={`Select keyframe ${frame.time} seconds`} title={`${frame.time.toFixed(2)}s`} onClick={() => { stop(); seek(frame.time); setSelected(frame.time); setCaptureTime(String(frame.time)); }}>{frame.time.toFixed(2)}s</button></span>)}</div>
+        <div className="origin-animation-frames">{animation.frames.map(frame => <span key={frame.time} style={{ left: `${end ? frame.time / end * 100 : 0}%` }}><button type="button" className={selected === frame.time ? 'selected' : ''} aria-label={`Select keyframe ${frame.time} seconds`} title={`${frame.time.toFixed(2)}s`} onClick={() => { stop(); seek(frame.time); setSelected(frame.time); setSelectedJoint(null); setCaptureTime(String(frame.time)); }}>{frame.time.toFixed(2)}s</button></span>)}</div>
       </div>
+      <div className="origin-channel-tracks" aria-label="Joint keyframe tracks">
+        <div className="origin-channel-heading">Joint tracks <small>Linear interpolation · values in radians or meters</small></div>
+        {!channels.length && <p>Capture a pose to create joint tracks.</p>}
+        {channels.map(id => <div className="origin-channel-row" key={id}>
+          <span title={robot.joints[id]?.name || id}>{robot.joints[id]?.name || id}</span>
+          <div className="origin-channel-rail">{animation.frames.filter(frame => Object.hasOwn(frame.pose, id)).map(frame => <button type="button" key={frame.time} className={selected === frame.time && selectedJoint === id ? 'selected' : ''} style={{ left: `${end ? frame.time / end * 100 : 0}%` }} aria-label={`Select ${robot.joints[id]?.name || id} key at ${frame.time} seconds`} title={`${frame.time.toFixed(2)}s · ${frame.pose[id]}`} onClick={() => selectChannel(frame, id)}>◆</button>)}</div>
+        </div>)}
+      </div>
+      {hasSelectedChannel && <div className="origin-animation-row origin-channel-editor"><label>Joint value <input aria-label="Joint key value" type="number" step="any" value={jointValue} onChange={e => setJointValue(e.target.value)} /></label><button type="button" onClick={updateChannel}>Update joint key</button><small>Updates this channel at the selected pose key.</small></div>}
       <div className="origin-animation-row origin-selected-key"><span>{selected === null ? 'Select a keyframe to edit' : `Keyframe ${selected.toFixed(2)}s`}</span><button type="button" disabled={selected === null} onClick={() => { stop(); save(animation.frames.filter(f => f.time !== selected)); setSelected(null); }}>Delete key</button></div>
       <p role="status">{message || 'Save the project to keep your keyframes.'}</p>
     </section>}

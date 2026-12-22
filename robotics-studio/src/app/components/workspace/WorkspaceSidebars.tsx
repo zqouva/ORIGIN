@@ -151,21 +151,32 @@ export function WorkspaceSidebars({
   filePreviewWindowProps,
   propertyEditorProps,
 }: WorkspaceSidebarsProps) {
+  const [mobile, setMobile] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches);
+  const [mobilePanel, setMobilePanel] = React.useState<'hierarchy' | 'properties' | null>(null);
+  React.useEffect(() => {
+    const media = window.matchMedia('(max-width: 639px)');
+    const update = () => setMobile(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const treeProps = mobile ? { ...treeEditorProps, collapsed: mobilePanel !== 'hierarchy', onToggle: () => setMobilePanel(current => current === 'hierarchy' ? null : 'hierarchy') } : treeEditorProps;
+  const properties = mobile ? { ...propertyEditorProps, collapsed: mobilePanel !== 'properties', onToggle: () => setMobilePanel(current => current === 'properties' ? null : 'properties') } : propertyEditorProps;
   return (
     <>
+      {mobile && <nav className="origin-mobile-panels" aria-label="Mobile workspace panels"><button type="button" aria-pressed={mobilePanel === 'hierarchy'} onClick={() => setMobilePanel(current => current === 'hierarchy' ? null : 'hierarchy')}>Hierarchy</button><button type="button" aria-pressed={mobilePanel === 'properties'} onClick={() => setMobilePanel(current => current === 'properties' ? null : 'properties')}>Properties</button><button type="button" aria-pressed={mobilePanel === null} onClick={() => setMobilePanel(null)}>Viewport</button></nav>}
       <div className={leftSidebarClassName}>
-        <TreeEditor {...treeEditorProps} />
+        <TreeEditor {...treeProps} />
       </div>
 
       <FilePreviewWindow {...filePreviewWindowProps} />
 
       <div className={rightSidebarClassName}>
-        {propertyEditorProps.selection?.entity ? (
-          <React.Suspense fallback={<EmptyPropertyEditor {...propertyEditorProps} />}>
-            <LazyPropertyEditor {...propertyEditorProps} />
+        {properties.selection?.entity ? (
+          <React.Suspense fallback={<EmptyPropertyEditor {...properties} />}>
+            <LazyPropertyEditor {...properties} />
           </React.Suspense>
         ) : (
-          <EmptyPropertyEditor {...propertyEditorProps} />
+          <EmptyPropertyEditor {...properties} />
         )}
       </div>
     </>

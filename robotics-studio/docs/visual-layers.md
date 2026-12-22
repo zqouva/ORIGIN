@@ -1,6 +1,6 @@
 # Visual layer groups
 
-Open **Toolbox → Layers** to create named groups or add the empty **Outer shell / Inner shell** template. Assign each existing visual piece in the active component to one group. Show and Hide change the selected visual pieces without removing geometry; save an ORIGIN project to retain assignments and visibility. Group deletion only deletes the grouping. Locked links must be unlocked before their visuals can be changed.
+Open **Hierarchy → Layers** to create named groups or add the empty **Outer shell / Inner shell** template. Assign each existing visual piece in the active component to one group. Show and Hide change the selected visual pieces without removing geometry; save an ORIGIN project to retain assignments and visibility. Groups can be reordered and expanded to show their pieces; show or hide a group or an individual piece. This order organizes the list only, not compositing. Group deletion only deletes the grouping. Locked links must be unlocked before their visuals can be changed.
 
 Groups reference whole visual objects, not individual faces, and do not split geometry. Existing assignments become unavailable when their referenced geometry is removed or replaced; reassign them rather than relying on an old index. Visibility is an editor display property: hiding armor does not remove it from exported URDF, collision, or simulation. Project archive save/reopen retains it.
 

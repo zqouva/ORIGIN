@@ -19,13 +19,12 @@ try {
     let count = 0; robot?.traverse((mesh) => { if (mesh.isMesh && mesh.geometry?.boundsTree) count++; });
     return count >= 15;
   }, { timeout: 180000 });
-  await page.click('button[aria-label="Toolbox"]');
-  await page.click('button[aria-label="Layers"]');
-  await page.waitForSelector('[aria-label="Layers"]');
+  await page.click('.origin-hierarchy-tabs button:nth-child(2)');
+  await page.waitForSelector('[aria-label="Visual layers"]');
   await page.evaluate(() => [...document.querySelectorAll('.origin-layer-panel button')].find((button) => button.textContent.trim() === 'Add shell template').click());
   const groupId = await page.$eval('.origin-layer-panel label select', (select) => select.options[1].value);
   await page.select('.origin-layer-panel label select', groupId);
-  await page.evaluate(() => [...document.querySelectorAll('.origin-layer-group')[0].querySelectorAll('button')].find((button) => button.textContent === 'Hide').click());
+  await page.evaluate(() => [...document.querySelectorAll('.origin-layer-group')[0].querySelectorAll('.origin-layer-group-tools button')].find((button) => button.textContent === 'Hide').click());
   const ref = await page.evaluate(async () => JSON.parse((await import('/src/store/assetsStore.ts')).useAssetsStore.getState().allFileContents['origin/layers.json']).groups[0].members[0]);
   await page.waitForFunction(async (target) => {
     const robot = (await import('/src/shared/debug/regressionState.ts')).regressionDebugState.primaryRuntimeRobot;
@@ -46,7 +45,7 @@ try {
     return { count: groups.length, hidden: result.workspace.components[member.componentId].robot.links[member.linkId].visual.visible };
   });
   assert.deepEqual(roundtrip, { count: 2, hidden: false });
-  await page.evaluate(() => [...document.querySelectorAll('.origin-layer-group')[0].querySelectorAll('button')].find((button) => button.textContent === 'Show').click());
+  await page.evaluate(() => [...document.querySelectorAll('.origin-layer-group')[0].querySelectorAll('.origin-layer-group-tools button')].find((button) => button.textContent === 'Show').click());
   const shown = await page.evaluate(async (member) => (await import('/src/store/workspaceStore.ts')).useWorkspaceStore.getState().workspace.components[member.componentId].robot.links[member.linkId].visual.visible, ref);
   assert.equal(shown, true);
   assert.deepEqual(errors, []);
