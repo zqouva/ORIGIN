@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import puppeteer from 'puppeteer';
+const browser = await puppeteer.launch({headless:true, executablePath:process.env.ORIGIN_BROWSER_EXECUTABLE, args:process.env.ORIGIN_BROWSER_ARGS ? JSON.parse(process.env.ORIGIN_BROWSER_ARGS) : ['--no-sandbox','--disable-dev-shm-usage']});
+try {
+  const page = await browser.newPage(), errors = [];
+  page.on('pageerror', error => errors.push(error.message)); page.on('dialog', dialog => dialog.accept());
+  await page.setViewport({width:1360,height:900});
+  await page.goto(process.env.ORIGIN_STUDIO_URL || 'http://127.0.0.1:3000/', {waitUntil:'domcontentloaded',timeout:120000});
+  await page.waitForSelector('.origin-hierarchy-tabs',{timeout:120000}); await page.click('.origin-hierarchy-tabs button:nth-child(3)');
+  await page.waitForSelector('.origin-code-layout',{timeout:120000});
+  const click = label => page.evaluate(text => { const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === text); if (!button || button.disabled) throw Error(`Missing or disabled ${text}`); button.click(); }, label);
+  await click('Plain editor'); await page.select('[aria-label="Programming language"]', 'python');
+  await page.$eval('textarea[aria-label="Source code"]', el => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'def twice(value):\n    result = value * 2\n    return result\nanswer = twice(21)\nprint(answer)\n'); el.dispatchEvent(new Event('input',{bubbles:true})); });
+  await page.evaluate(() => { document.querySelector('.origin-debug-panel').open = true; });
+  const paused = async line => { try { await page.waitForFunction(line => document.querySelector('.origin-debug-panel')?.textContent.includes(`Paused at main.py:${line}`), {timeout:120000}, line); } catch (error) { console.error('Panel:', await page.$eval('.origin-debug-panel', el => el.textContent), 'output:', await page.$$eval('pre', nodes => nodes.map(n => n.textContent))); throw error; } };
+  await click('Start Python debug'); await paused(1);
+  await click('Step over'); await paused(4);
+  await click('Step into'); await paused(2);
+  assert.match(await page.$eval('.origin-debug-panel', el => el.textContent), /value = 21/);
+  await click('Step over'); await paused(3);
+  assert.match(await page.$eval('.origin-debug-panel', el => el.textContent), /result = 42/);
+  await click('Step out'); await paused(5);
+  await click('Continue');
+  await page.waitForFunction(() => [...document.querySelectorAll('pre')].some(el => el.textContent.includes('42')), {timeout:30000});
+  await page.click('[aria-label="Breakpoint line"]', {clickCount:3}); await page.keyboard.press('Backspace'); await page.keyboard.type('2'); await click('Add breakpoint');
+  await click('Start Python debug'); await paused(1); await click('Step over'); await paused(4); await click('Step over'); await paused(2);
+  await click('Stop debug');
+  assert.deepEqual(errors, []);
+  console.log('Python step into, step over, step out and breakpoints during step over passed.');
+} finally { await browser.close(); }

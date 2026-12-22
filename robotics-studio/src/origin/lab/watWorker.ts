@@ -4,10 +4,10 @@
 // @timestamp: 2026-12-06
 import wabtFactory from 'wabt';
 
-self.onmessage = async (event: MessageEvent<{ code: string; run: boolean }>) => {
+self.onmessage = async (event: MessageEvent<{ code: string; run: boolean; path?: string }>) => {
   try {
     const wabt = await wabtFactory();
-    const parsed = wabt.parseWat('main.wat', event.data.code);
+    const parsed = wabt.parseWat(event.data.path ?? 'main.wat', event.data.code);
     let bytes: Uint8Array;
     try { parsed.resolveNames(); parsed.validate(); bytes = parsed.toBinary({}).buffer; }
     finally { parsed.destroy(); }

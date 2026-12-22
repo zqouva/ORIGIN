@@ -5,7 +5,7 @@
 import type { PyodideInterface } from 'pyodide';
 import { validateCodeProject, type CodeProject } from './codeProject';
 
-export type PythonDebugBridge = { should_pause: (path: string, line: number) => boolean; pause: (path: string, line: number, state: string) => void };
+export type PythonDebugBridge = { should_pause: (path: string, line: number, depth: number) => boolean; pause: (path: string, line: number, state: string, depth: number) => void };
 
 export async function runPythonProject(python: PyodideInterface, project: CodeProject, input: string, debug?: PythonDebugBridge) {
   const checked = validateCodeProject(project);
@@ -36,7 +36,15 @@ export async function runPythonProject(python: PyodideInterface, project: CodePr
 import json, origin_debug
 def _origin_trace(frame, event, arg):
     name = frame.f_code.co_filename
-    if event == 'line' and name.startswith('/origin-project/') and origin_debug.should_pause(name, frame.f_lineno):
+    if event != 'line' or not name.startswith('/origin-project/'):
+        return _origin_trace
+    depth = 0
+    current = frame
+    while current is not None:
+        if current.f_code.co_filename.startswith('/origin-project/'):
+            depth += 1
+        current = current.f_back
+    if origin_debug.should_pause(name, frame.f_lineno, depth):
         values = {}
         for key, value in list(frame.f_locals.items())[:40]:
             try:
@@ -50,7 +58,7 @@ def _origin_trace(frame, event, arg):
             if path.startswith('/origin-project/'):
                 stack.append({'path': path, 'line': current.f_lineno, 'function': current.f_code.co_name[:80]})
             current = current.f_back
-        origin_debug.pause(name, frame.f_lineno, json.dumps({'locals': values, 'stack': stack}))
+        origin_debug.pause(name, frame.f_lineno, json.dumps({'locals': values, 'stack': stack}), depth)
     return _origin_trace
 sys.settrace(_origin_trace)
 ` : '';
